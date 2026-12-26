@@ -28,6 +28,8 @@ Nothing is sent until you enable **Use FlipForge server**. Once enabled, to calc
 
 - your Grand Exchange offers (item, price, quantity, state), available coins, GE slots and the items
   you hold for flipping
+- the outcome of your finished offers (item, buy or sell, quantity, how much filled and how long it took),
+  stored without any user identifier, so suggestions learn which items really fill
 - your plugin settings (budget, risk level, minimum profit, how often you adjust offers)
 - a random, anonymous install ID created by the plugin (used to share suggestions fairly between users,
   for rate limiting and to back up your flip log)

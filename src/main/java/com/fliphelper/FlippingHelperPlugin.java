@@ -184,6 +184,16 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private FlipSuggestionOverlay overlay;
 
     @Inject
+    private net.runelite.client.ui.overlay.outline.ModelOutlineRenderer modelOutlineRenderer;
+
+    /** Näkyvissä olevat GE-virkailijat (NpcSpawned/NpcDespawned), ei koko näkymän läpikäyntiä. */
+    private final Set<net.runelite.api.NPC> geClerkNpcs = ConcurrentHashMap.newKeySet();
+    private static final Set<Integer> GE_CLERK_IDS = Set.of(
+            net.runelite.api.gameval.NpcID.GE_CLERK_1, net.runelite.api.gameval.NpcID.GE_CLERK_2,
+            net.runelite.api.gameval.NpcID.GE_CLERK_3, net.runelite.api.gameval.NpcID.GE_CLERK_4);
+    private Overlay clerkOverlay;
+
+    @Inject
     private FlipLedger ledger;
 
     private volatile int lastHistoryVersion = -1;
@@ -206,6 +216,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private final Map<Integer, Integer> boughtItemSellPrices = new ConcurrentHashMap<>();
     /** Omistettujen esineiden myyntitavoite viime tuntien hintahistorian perusteella (ei vain hetkellisen wiki-hinnan). */
     private final Map<Integer, Integer> historySellTargets = new ConcurrentHashMap<>();
+    /** 24 h high-hintojen 75 % kvantiili: jos hinta käy tätä kautta säännöllisesti, tappiolla ei kannata myydä. */
+    private final Map<Integer, Integer> historyRecoveryHigh = new ConcurrentHashMap<>();
+    private static final double NO_PANIC_QUANTILE = 0.75;
     private static final int SELL_HISTORY_POINTS = 36; // 36 x 5 min = 3 h
     private static final double SELL_HISTORY_QUANTILE = 0.65;
     private static final double SELL_HISTORY_MAX_PREMIUM = 0.08;
@@ -274,11 +287,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private volatile Rectangle setupStatusAnchor = null;
     private int searchEmptyTicks = 0;
     private boolean searchFellBack = false;
-    private volatile List<String> cancelReasonList = List.of();
     /** Inventaarion esineet (normalisoidut id:t), jotka pitäisi laittaa myyntiin: ostettu, ei vielä myyntitarjousta. */
     private volatile Set<Integer> sellHighlightIds = Set.of();
     private Overlay inventoryOverlay;
-    private Overlay noticeOverlay;
 
     @Getter
     private volatile long totalProfit = 0L;
@@ -308,7 +319,15 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         volatile long lastFillMillis = 0L;
         /** Milloin tarjous jäi yhtäjaksoisesti markkinan taakse (muokkausehdotusta varten); 0 = ei nyt. */
         volatile long behindSinceMs = 0L;
+        /** Tarjous asetettiin pluginin ollessa päällä (tunnetaan aloitusaika) -> lopputulos voidaan raportoida. */
+        volatile boolean placedObserved = false;
+        volatile boolean outcomeReported = false;
     }
+
+    /** Valmiiksi tai peruutetuiksi päättyneet tarjoukset, jotka lähetetään seuraavan ehdotushaun mukana. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<JsonObject> pendingOutcomes =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final int MAX_PENDING_OUTCOMES = 100;
 
     /** Muokkausehdotus aktiiviselle tarjoukselle (näytetään paneelin ylimpänä ehdotuksena). */
     static final class ModifyAction
@@ -472,9 +491,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         overlayManager.add(overlay);
         overlayManager.add(cancelCrossOverlay);
         inventoryOverlay = new FlipInventoryOverlay(this);
-        noticeOverlay = new FlipNoticeOverlay(this);
         overlayManager.add(inventoryOverlay);
-        overlayManager.add(noticeOverlay);
+        clerkOverlay = new FlipClerkOverlay(this, modelOutlineRenderer);
+        overlayManager.add(clerkOverlay);
         overlay.registerMouse();
         keyManager.registerKeyListener(this);
 
@@ -508,11 +527,12 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             overlayManager.remove(inventoryOverlay);
             inventoryOverlay = null;
         }
-        if (noticeOverlay != null)
+        if (clerkOverlay != null)
         {
-            overlayManager.remove(noticeOverlay);
-            noticeOverlay = null;
+            overlayManager.remove(clerkOverlay);
+            clerkOverlay = null;
         }
+        geClerkNpcs.clear();
         overlayManager.remove(overlay);
 
         if (navButton != null)
@@ -526,13 +546,13 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         boughtItemQuantities.clear();
         boughtItemSellPrices.clear();
         historySellTargets.clear();
+        historyRecoveryHigh.clear();
         itemNameToIdCache.clear();
         profitCalculator.clear();
         cancelRecommendedSlots = Set.of();
         latestCandidates = List.of();
         latestMarketData = Map.of();
         cancelRecommendation = null;
-        cancelReasonList = List.of();
         sellHighlightIds = Set.of();
         chatPromptMode = null;
         cachedInventoryCoins = 0L;
@@ -856,6 +876,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             latestMarketData = Map.of();
             chartCache.clear();
             historySellTargets.clear();
+        historyRecoveryHigh.clear();
             historyFetchedAt.clear();
             refreshPricesAsync();
         }
@@ -1392,6 +1413,13 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             if (histTarget != null && current > 0 && histTarget > current)
             {
                 current = Math.min(histTarget, (int) Math.floor(current * (1.0 + SELL_HISTORY_MAX_PREMIUM)));
+            }
+            // Ei paniikkimyyntiä: jos hinta on 24 h aikana käynyt säännöllisesti ostohinnan (+ vero) yläpuolella,
+            // myydään vähintään omaan hintaan ja odotetaan.
+            long floor = noPanicFloor(resolvedId);
+            if (floor > current && floor <= Integer.MAX_VALUE)
+            {
+                current = (int) floor;
             }
             // Ostohetkellä tallennettu myyntihinta kelpaa vain jos se ei ole selvästi nykyisen markkinan yläpuolella
             // (muuten tarjous ei täyty ja peruutussuositus ehdottaisi samaa hintaa uudestaan).
@@ -2650,6 +2678,38 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         return false;
     }
 
+    /** Omistetun esineen keskiostohinta (säilyy kirjanpidossa uudelleenkirjautumisen yli); 0 = ei tiedossa. */
+    private long costOf(int itemId)
+    {
+        long cost = profitCalculator.getAverageBuyPrice(itemId);
+        if (cost <= 0L)
+        {
+            Long c = boughtItemCosts.get(itemId);
+            cost = c != null ? c : 0L;
+        }
+        return cost;
+    }
+
+    /**
+     * Pienin myyntihinta, jolla omistettu esine ei tuota tappiota, jos 24 h historian mukaan hinta käy sen yläpuolella
+     * säännöllisesti (75 % kvantiili). 0 = ei tiedossa tai hinta ei ole käynyt siellä (tappiomyynti sallittu).
+     */
+    private long noPanicFloor(int itemId)
+    {
+        Integer recovery = historyRecoveryHigh.get(itemId);
+        long cost = costOf(itemId);
+        if (recovery == null || recovery <= 0 || cost <= 0L)
+        {
+            return 0L;
+        }
+        long breakEven = cost + ProfitCalculator.calculateTaxPerItem(cost);
+        for (int i = 0; i < 10 && computeNetSellProceeds(breakEven) < cost; i++)
+        {
+            breakEven++;
+        }
+        return recovery >= breakEven ? breakEven : 0L;
+    }
+
     private long computeNetSellProceeds(long sellPrice)
     {
         long tax = ProfitCalculator.calculateTaxPerItem(sellPrice); // hardcore-hinnoilla 0
@@ -2688,8 +2748,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 return 0L;
             }
-            Long cost = boughtItemCosts.get(offer.itemId);
-            if (cost != null && cost > 0L && computeNetSellProceeds(target) <= cost)
+            long cost = costOf(offer.itemId);
+            if (cost > 0L && computeNetSellProceeds(target) <= cost)
             {
                 return 0L;
             }
@@ -2761,10 +2821,14 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         long loss = 0L;
         if (offer.selling)
         {
-            Long cost = boughtItemCosts.get(offer.itemId);
+            long cost = costOf(offer.itemId);
             long net = computeNetSellProceeds(target);
-            if (cost != null && cost > 0L && net <= cost)
+            if (cost > 0L && net <= cost)
             {
+                if (noPanicFloor(offer.itemId) > 0L)
+                {
+                    return null; // hinta käy 24 h aikana säännöllisesti omaan hintaan: odotetaan, ei tappiomyyntiä
+                }
                 long lossWait = Math.max(LOSS_WAIT_ADJUST_MULT * adjustMs, LOSS_MIN_WAIT_MS);
                 if (sinceActivity < lossWait || behindMs < lossWait / 2L)
                 {
@@ -2849,8 +2913,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
 
         if (offer.selling)
         {
-            Long boughtCost = boughtItemCosts.get(offer.itemId);
-            if (boughtCost != null && boughtCost > 0L && computeNetSellProceeds(offer.price) <= boughtCost
+            long boughtCost = costOf(offer.itemId);
+            if (boughtCost > 0L && computeNetSellProceeds(offer.price) <= boughtCost
                     && suggestedModifyPrice(offer, market) > 0L)
             {
                 // Tappiollinen hinta, mutta markkinalla olisi voitollinen hinta -> kannattaa muokata.
@@ -2892,30 +2956,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         return !ids.isEmpty() && ids.contains(normalizeItemId(itemId));
     }
 
-    List<String> noticeCancelLines()
-    {
-        if (!keyValid || !config.showHighlights() || cancelRecommendation == null)
-        {
-            return List.of();
-        }
-        return cancelReasonList;
-    }
-
-    List<String> noticeSellLines()
-    {
-        Set<Integer> ids = sellHighlightIds;
-        if (!keyValid || !config.showHighlights() || ids.isEmpty())
-        {
-            return List.of();
-        }
-        List<String> out = new ArrayList<>();
-        for (Integer id : ids)
-        {
-            out.add("Sell: " + itemDisplayName(id));
-        }
-        return out;
-    }
-
     private void updateCancelRecommendations()
     {
         Map<Integer, ItemMarketData> marketMap = this.latestMarketData;
@@ -2923,7 +2963,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             cancelRecommendedSlots = Set.of();
             cancelRecommendation = null;
-            cancelReasonList = List.of();
             sellHighlightIds = Set.of();
             modifyActions = List.of();
             return;
@@ -2985,6 +3024,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 Integer histTarget = historySellTargets.get(offer.itemId);
                 long allowed = Math.max(referencePrice, histTarget != null ? histTarget : 0L);
                 allowed = Math.min(allowed, (long) Math.floor(referencePrice * (1.0 + SELL_HISTORY_MAX_PREMIUM)));
+                allowed = Math.max(allowed, noPanicFloor(offer.itemId)); // odotetaan omaan hintaan (ei paniikkimyyntiä)
                 long ageMs = System.currentTimeMillis() - offer.placedMillis;
                 long graceMs = Math.max(10, horizonMinutes) * 60_000L;
                 outOfMarket = offer.price > allowed + cancelTolerance && ageMs >= graceMs;
@@ -3071,7 +3111,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         modifyActions = List.copyOf(modifies);
         cancelRecommendedSlots = slots.isEmpty() ? Set.of() : Set.copyOf(slots);
         cancelRecommendation = reasons.isEmpty() ? null : String.join(", ", reasons);
-        cancelReasonList = List.copyOf(reasons);
     }
 
     private static String promptKindOf(String txt)
@@ -3310,6 +3349,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 || state == GrandExchangeOfferState.CANCELLED_SELL;
 
         TrackedOffer prev = trackedOffers.computeIfAbsent(slot, k -> new TrackedOffer());
+        boolean resumed = false;
         if (prev.placedMillis == 0L)
         {
             // Kirjautumisen jälkeen slotit ilmoitetaan uudestaan: jatka edellisestä tallennetusta täyttömäärästä,
@@ -3320,6 +3360,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 prev.itemId = itemId;
                 prev.lastQuantitySold = snap.getSold();
+                resumed = true;
             }
         }
         boolean fresh = prev.placedMillis == 0L || prev.itemId != itemId
@@ -3345,7 +3386,11 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             prev.lastFillMillis = 0L;
             prev.placedGapPct = isSell ? -1.0 : computePlacedGapPct(itemId, offer.getPrice());
             prev.placedMid = computeMid(latestMarketData != null ? latestMarketData.get(itemId) : null);
+            prev.placedObserved = !resumed && currentSold == 0
+                    && (state == GrandExchangeOfferState.BUYING || state == GrandExchangeOfferState.SELLING);
+            prev.outcomeReported = false;
         }
+        queueOutcome(prev, state, currentSold);
 
         if (deltaSold > 0)
         {
@@ -3384,6 +3429,80 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         persistLedger();
 
         updateCancelRecommendations();
+    }
+
+    @Subscribe
+    public void onNpcSpawned(net.runelite.api.events.NpcSpawned event)
+    {
+        if (GE_CLERK_IDS.contains(event.getNpc().getId()))
+        {
+            geClerkNpcs.add(event.getNpc());
+        }
+    }
+
+    @Subscribe
+    public void onNpcDespawned(net.runelite.api.events.NpcDespawned event)
+    {
+        geClerkNpcs.remove(event.getNpc());
+    }
+
+    Set<net.runelite.api.NPC> geClerks()
+    {
+        return geClerkNpcs;
+    }
+
+    /** Korostetaanko GE-virkailijat: GE ei ole auki ja siellä on tehtävää. Client-säie (overlay). */
+    boolean shouldHighlightClerks()
+    {
+        if (geClerkNpcs.isEmpty() || !keyValid || !config.showHighlights())
+        {
+            return false;
+        }
+        Widget ge = client.getWidget(net.runelite.api.gameval.InterfaceID.GeOffers.UNIVERSE);
+        if (ge != null && !ge.isHidden())
+        {
+            return false;
+        }
+        if (!modifyActions.isEmpty() || !sellHighlightIds.isEmpty())
+        {
+            return true;
+        }
+        GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+        if (offers != null)
+        {
+            for (GrandExchangeOffer o : offers)
+            {
+                if (o != null && (o.getState() == GrandExchangeOfferState.BOUGHT
+                        || o.getState() == GrandExchangeOfferState.SOLD))
+                {
+                    return true; // noudettavaa
+                }
+            }
+        }
+        return activeCandidate != null && getFreeBuySlots() > 0 && !paused;
+    }
+
+    /** Tallentaa päättyneen tarjouksen lopputuloksen (anonyymi: esine, puoli, määrä, täytetty, kesto). */
+    private void queueOutcome(TrackedOffer o, GrandExchangeOfferState state, int filled)
+    {
+        boolean done = state == GrandExchangeOfferState.BOUGHT || state == GrandExchangeOfferState.SOLD
+                || state == GrandExchangeOfferState.CANCELLED_BUY || state == GrandExchangeOfferState.CANCELLED_SELL;
+        if (!done || !o.placedObserved || o.outcomeReported || o.totalQuantity <= 0 || !config.enableServer())
+        {
+            return;
+        }
+        o.outcomeReported = true;
+        JsonObject r = new JsonObject();
+        r.addProperty("itemId", o.itemId);
+        r.addProperty("sell", o.selling);
+        r.addProperty("qty", o.totalQuantity);
+        r.addProperty("filled", Math.min(filled, o.totalQuantity));
+        r.addProperty("minutes", Math.round((System.currentTimeMillis() - o.placedMillis) / 6_000.0) / 10.0);
+        r.addProperty("game", activeGame);
+        if (pendingOutcomes.size() < MAX_PENDING_OUTCOMES)
+        {
+            pendingOutcomes.add(r);
+        }
     }
 
     @Subscribe
@@ -3702,7 +3821,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         activeCandidate = null;
         cancelRecommendedSlots = Set.of();
         cancelRecommendation = null;
-        cancelReasonList = List.of();
         sellHighlightIds = Set.of();
         inputHint = null;
         pushSuggestion(List.of());
@@ -3739,6 +3857,23 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             try
             {
                 List<PricePoint> pts = remoteClient().fetchSeries(config.serverUrl(), clientId, itemId, activeGame);
+                List<Integer> dayHighs = new ArrayList<>();
+                for (PricePoint pt : pts.subList(Math.max(0, pts.size() - SELL_24H_POINTS), pts.size()))
+                {
+                    if (pt.getAvgHigh() > 0)
+                    {
+                        dayHighs.add(pt.getAvgHigh());
+                    }
+                }
+                if (dayHighs.size() >= 24)
+                {
+                    java.util.Collections.sort(dayHighs);
+                    historyRecoveryHigh.put(itemId, quantileOf(dayHighs, NO_PANIC_QUANTILE));
+                }
+                else
+                {
+                    historyRecoveryHigh.remove(itemId);
+                }
                 ItemMarketData md = latestMarketData.get(itemId);
                 if (md != null && md.getVolume1h() < SELL_24H_MAX_VOLUME)
                 {
@@ -3840,6 +3975,16 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 req.addProperty("maxResults", config.maxResults());
                 req.addProperty("useHistory", config.useHistory());
                 req.addProperty("minFillProb", config.minFillPct() / 100.0);
+                JsonArray outcomes = new JsonArray();
+                JsonObject o;
+                while (outcomes.size() < 50 && (o = pendingOutcomes.poll()) != null)
+                {
+                    outcomes.add(o);
+                }
+                if (outcomes.size() > 0)
+                {
+                    req.add("outcomes", outcomes);
+                }
                 RemoteClient.SuggestResult remote;
                 try
                 {

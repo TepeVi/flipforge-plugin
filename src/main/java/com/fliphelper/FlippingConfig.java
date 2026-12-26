@@ -110,7 +110,7 @@ public interface FlippingConfig extends Config
             keyName = "showHighlights",
             hidden = true,
             name = "Highlights",
-            description = "Highlight items to sell in your inventory in green and show an on-screen notice of offers to modify or items to sell",
+            description = "Highlight items to sell in your inventory and the Grand Exchange clerks when there is something to do",
             position = 9
     )
     default boolean showHighlights()
