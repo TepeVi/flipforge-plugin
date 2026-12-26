@@ -228,7 +228,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private volatile boolean paused = false;
     private volatile int horizonMinutes = 120;
     private volatile RiskFilter maxRisk = RiskFilter.HIGH;
-    private volatile PricingMode pricingMode = FlippingPanel.DEFAULT_MODE;
     private volatile long minProfit = 0L;
     private volatile long sessionStartMillis = System.currentTimeMillis();
     private int statsTickCounter = 0;
@@ -391,14 +390,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             }
 
             @Override
-            public void onPricingModeChanged(PricingMode mode)
-            {
-                pricingMode = mode;
-                configManager.setConfiguration(CONFIG_GROUP, "pricingMode", mode.name());
-                refreshPricesAsync();
-            }
-
-            @Override
             public void onHorizonChanged(int minutes)
             {
                 horizonMinutes = minutes;
@@ -430,11 +421,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 {
                     configManager.unsetConfiguration(CONFIG_GROUP, k);
                 }
-                pricingMode = FlippingPanel.DEFAULT_MODE;
                 horizonMinutes = FlippingPanel.DEFAULT_HORIZON;
                 maxRisk = FlippingPanel.DEFAULT_RISK;
                 minProfit = FlippingPanel.DEFAULT_MIN_PROFIT;
-                configManager.setConfiguration(CONFIG_GROUP, "pricingMode", pricingMode.name());
                 configManager.setConfiguration(CONFIG_GROUP, "horizonMinutes", horizonMinutes);
                 configManager.setConfiguration(CONFIG_GROUP, "maxRisk", maxRisk.name());
                 configManager.setConfiguration(CONFIG_GROUP, "minProfit", minProfit);
@@ -455,7 +444,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 clientThread.invokeLater(FlippingHelperPlugin.this::resetSession);
             }
-        }, horizonMinutes, maxRisk, pricingMode, minProfit);
+        }, horizonMinutes, maxRisk, minProfit);
 
         BufferedImage icon = loadPluginIcon();
         navButton = NavigationButton.builder()
@@ -1439,7 +1428,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             horizonMinutes = savedHorizon;
         }
         maxRisk = RiskFilter.parseOrDefault(configManager.getConfiguration(CONFIG_GROUP, "maxRisk"), RiskFilter.HIGH);
-        pricingMode = PricingMode.parseOrDefault(configManager.getConfiguration(CONFIG_GROUP, "pricingMode"), FlippingPanel.DEFAULT_MODE);
         Long savedMinProfit = configManager.getConfiguration(CONFIG_GROUP, "minProfit", Long.class);
         minProfit = savedMinProfit != null && savedMinProfit > 0L ? savedMinProfit : 0L;
     }
@@ -2717,8 +2705,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             return null;
         }
-        boolean dipOffer = !offer.selling && (offer.placedGapPct >= DIP_OFFER_MIN_GAP
-                || (offer.placedGapPct < 0.0 && pricingMode == PricingMode.DIP));
+        boolean dipOffer = !offer.selling && offer.placedGapPct >= DIP_OFFER_MIN_GAP;
         if (dipOffer)
         {
             return null; // notkahdustarjous odottaa tarkoituksella markkinan alla
@@ -2979,8 +2966,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 long graceMs = Math.max(10, horizonMinutes) * 60_000L;
                 outOfMarket = offer.price > allowed + cancelTolerance && ageMs >= graceMs;
             }
-            boolean dipOffer = !offer.selling && (offer.placedGapPct >= DIP_OFFER_MIN_GAP
-                    || (offer.placedGapPct < 0.0 && pricingMode == PricingMode.DIP));
+            boolean dipOffer = !offer.selling && offer.placedGapPct >= DIP_OFFER_MIN_GAP;
             if (dipOffer)
             {
                 // Notkahdustarjous on tarkoituksella markkinaa alempana ja odottaa notkahdusta: ei peruuteta
@@ -3660,7 +3646,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             configManager.setConfiguration(CONFIG_GROUP, "clientId", id);
         }
         clientId = id;
-        for (String old : new String[]{"apiKey", "keyOkUntil", "keyOkHash"})
+        for (String old : new String[]{"apiKey", "keyOkUntil", "keyOkHash", "pricingMode"})
         {
             configManager.unsetConfiguration(CONFIG_GROUP, old);
         }
@@ -3769,7 +3755,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         long availableSnapshot = getAvailableGold();
         int horizon = horizonMinutes;
         RiskFilter risk = maxRisk;
-        PricingMode mode = pricingMode;
         long minProfitSnap = minProfit;
 
         executorService.execute(() -> {
@@ -3805,7 +3790,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 req.add("exclude", exclude);
                 req.addProperty("horizonMinutes", horizon);
                 req.addProperty("risk", risk.name());
-                req.addProperty("mode", mode.name());
+                req.addProperty("mode", "STAT"); // ainoa hinnoittelutapa (backtestissä paras)
                 req.addProperty("minProfit", minProfitSnap);
                 req.addProperty("minRoi", config.minRoi());
                 req.addProperty("maxResults", config.maxResults());

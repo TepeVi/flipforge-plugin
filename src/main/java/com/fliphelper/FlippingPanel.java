@@ -47,8 +47,6 @@ public class FlippingPanel extends PluginPanel
 
         void onPausedChanged(boolean paused);
 
-        void onPricingModeChanged(PricingMode mode);
-
         void onHorizonChanged(int minutes);
 
         void onRiskChanged(RiskFilter risk);
@@ -62,8 +60,7 @@ public class FlippingPanel extends PluginPanel
         void onResetDefaults();
     }
 
-    // Oletusasetukset (Oletusasetukset-nappi): tilastohinnoittelu (backtest: 1 h Tilasto paras), 30 min, korkea riski, ei minimivoittoa.
-    public static final PricingMode DEFAULT_MODE = PricingMode.STAT;
+    // Oletusasetukset (Oletusasetukset-nappi): 30 min, korkea riski, ei minimivoittoa.
     public static final int DEFAULT_HORIZON = 30;
     public static final RiskFilter DEFAULT_RISK = RiskFilter.HIGH;
     public static final long DEFAULT_MIN_PROFIT = 0L;
@@ -108,24 +105,21 @@ public class FlippingPanel extends PluginPanel
 
     private final List<JButton> horizonButtons = new ArrayList<>();
     private final List<JButton> riskButtons = new ArrayList<>();
-    private final List<JButton> modeButtons = new ArrayList<>();
     private final IconButton pauseButton = new IconButton(IconButton.Kind.PAUSE, "Tauko: lopeta ehdotukset");
 
     private int horizonMinutes;
     private RiskFilter risk;
-    private PricingMode pricingMode;
     private boolean paused = false;
     private SessionStats stats = SessionStats.EMPTY;
     private final Timer clockTimer;
 
-    public FlippingPanel(Listener listener, int initialHorizonMinutes, RiskFilter initialRisk, PricingMode initialMode,
+    public FlippingPanel(Listener listener, int initialHorizonMinutes, RiskFilter initialRisk,
                          long initialMinProfit)
     {
         this.minProfit = initialMinProfit;
         this.listener = listener;
         this.horizonMinutes = initialHorizonMinutes;
         this.risk = initialRisk != null ? initialRisk : RiskFilter.HIGH;
-        this.pricingMode = initialMode != null ? initialMode : DEFAULT_MODE;
 
         setLayout(new BorderLayout());
         setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -262,33 +256,6 @@ public class FlippingPanel extends PluginPanel
         box.setBackground(ColorScheme.DARK_GRAY_COLOR);
         box.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel modeTitle = new JLabel("Hinnoittelu");
-        style(modeTitle, Font.PLAIN, 11, Color.WHITE);
-        box.add(modeTitle);
-        box.add(gap(3));
-
-        JPanel modeRow = new JPanel(new GridLayout(1, PricingMode.values().length, 2, 0));
-        modeRow.setBackground(ColorScheme.DARK_GRAY_COLOR);
-        modeRow.setAlignmentX(LEFT_ALIGNMENT);
-        for (PricingMode m : PricingMode.values())
-        {
-            JButton b = segment(m.getLabel());
-            b.setToolTipText(m == PricingMode.QUICK
-                    ? "Osto heti markkinahintaan (täyttyy nopeasti, pienempi marginaali)"
-                    : m == PricingMode.DIP
-                    ? "Matala tarjous tasolle, jolla hinta on käynyt toistuvasti (suurempi marginaali, täyttyy harvemmin)"
-                    : "Hinnat viimeisen tunnin jakaumasta asetuksissa valituilla kvantiileilla (oletus osto 55 / myynti 45)");
-            b.addActionListener(e -> {
-                pricingMode = m;
-                styleSegments();
-                listener.onPricingModeChanged(m);
-            });
-            modeButtons.add(b);
-            modeRow.add(b);
-        }
-        box.add(modeRow);
-        box.add(gap(6));
-
         JLabel horizonTitle = new JLabel("Kuinka usein säädät tarjouksia?");
         style(horizonTitle, Font.PLAIN, 11, Color.WHITE);
         box.add(horizonTitle);
@@ -369,7 +336,6 @@ public class FlippingPanel extends PluginPanel
             {
                 return;
             }
-            pricingMode = DEFAULT_MODE;
             horizonMinutes = DEFAULT_HORIZON;
             risk = DEFAULT_RISK;
             minProfit = DEFAULT_MIN_PROFIT;
@@ -694,11 +660,6 @@ public class FlippingPanel extends PluginPanel
         for (int i = 0; i < profitButtons.size(); i++)
         {
             paintSegment(profitButtons.get(i), MIN_PROFIT_VALUES[i] == minProfit, GREEN);
-        }
-        PricingMode[] modes = PricingMode.values();
-        for (int i = 0; i < modeButtons.size(); i++)
-        {
-            paintSegment(modeButtons.get(i), modes[i] == pricingMode, BLUE);
         }
         RiskFilter[] values = RiskFilter.values();
         for (int i = 0; i < riskButtons.size(); i++)
