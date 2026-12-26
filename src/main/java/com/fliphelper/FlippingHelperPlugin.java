@@ -216,9 +216,11 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private final Map<Integer, Integer> boughtItemSellPrices = new ConcurrentHashMap<>();
     /** Omistettujen esineiden myyntitavoite viime tuntien hintahistorian perusteella (ei vain hetkellisen wiki-hinnan). */
     private final Map<Integer, Integer> historySellTargets = new ConcurrentHashMap<>();
-    /** 24 h high-hintojen 75 % kvantiili: jos hinta käy tätä kautta säännöllisesti, tappiolla ei kannata myydä. */
+    /** 3 h high-hintojen 75 % kvantiili: jos hinta käy tätä kautta säännöllisesti, tappiolla ei kannata myydä. */
     private final Map<Integer, Integer> historyRecoveryHigh = new ConcurrentHashMap<>();
     private static final double NO_PANIC_QUANTILE = 0.75;
+    private static final int NO_PANIC_POINTS = 36;     // 36 x 5 min = 3 h
+    private static final int NO_PANIC_MIN_POINTS = 12; // vähintään 1 h dataa
     private static final int SELL_HISTORY_POINTS = 36; // 36 x 5 min = 3 h
     private static final double SELL_HISTORY_QUANTILE = 0.65;
     private static final double SELL_HISTORY_MAX_PREMIUM = 0.08;
@@ -1414,7 +1416,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 current = Math.min(histTarget, (int) Math.floor(current * (1.0 + SELL_HISTORY_MAX_PREMIUM)));
             }
-            // Ei paniikkimyyntiä: jos hinta on 24 h aikana käynyt säännöllisesti ostohinnan (+ vero) yläpuolella,
+            // Ei paniikkimyyntiä: jos hinta on 3 h aikana käynyt säännöllisesti ostohinnan (+ vero) yläpuolella,
             // myydään vähintään omaan hintaan ja odotetaan.
             long floor = noPanicFloor(resolvedId);
             if (floor > current && floor <= Integer.MAX_VALUE)
@@ -2691,7 +2693,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Pienin myyntihinta, jolla omistettu esine ei tuota tappiota, jos 24 h historian mukaan hinta käy sen yläpuolella
+     * Pienin myyntihinta, jolla omistettu esine ei tuota tappiota, jos 3 h historian mukaan hinta käy sen yläpuolella
      * säännöllisesti (75 % kvantiili). 0 = ei tiedossa tai hinta ei ole käynyt siellä (tappiomyynti sallittu).
      */
     private long noPanicFloor(int itemId)
@@ -2827,7 +2829,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 if (noPanicFloor(offer.itemId) > 0L)
                 {
-                    return null; // hinta käy 24 h aikana säännöllisesti omaan hintaan: odotetaan, ei tappiomyyntiä
+                    return null; // hinta käy 3 h aikana säännöllisesti omaan hintaan: odotetaan, ei tappiomyyntiä
                 }
                 long lossWait = Math.max(LOSS_WAIT_ADJUST_MULT * adjustMs, LOSS_MIN_WAIT_MS);
                 if (sinceActivity < lossWait || behindMs < lossWait / 2L)
@@ -3857,18 +3859,18 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             try
             {
                 List<PricePoint> pts = remoteClient().fetchSeries(config.serverUrl(), clientId, itemId, activeGame);
-                List<Integer> dayHighs = new ArrayList<>();
-                for (PricePoint pt : pts.subList(Math.max(0, pts.size() - SELL_24H_POINTS), pts.size()))
+                List<Integer> recentHighs = new ArrayList<>();
+                for (PricePoint pt : pts.subList(Math.max(0, pts.size() - NO_PANIC_POINTS), pts.size()))
                 {
                     if (pt.getAvgHigh() > 0)
                     {
-                        dayHighs.add(pt.getAvgHigh());
+                        recentHighs.add(pt.getAvgHigh());
                     }
                 }
-                if (dayHighs.size() >= 24)
+                if (recentHighs.size() >= NO_PANIC_MIN_POINTS)
                 {
-                    java.util.Collections.sort(dayHighs);
-                    historyRecoveryHigh.put(itemId, quantileOf(dayHighs, NO_PANIC_QUANTILE));
+                    java.util.Collections.sort(recentHighs);
+                    historyRecoveryHigh.put(itemId, quantileOf(recentHighs, NO_PANIC_QUANTILE));
                 }
                 else
                 {
