@@ -9,9 +9,21 @@ import net.runelite.client.config.Range;
 public interface FlippingConfig extends Config
 {
     @ConfigItem(
+            keyName = "enableServer",
+            name = "Use FlipForge server",
+            description = "Suggestions are calculated on the FlipForge server. Your GE offers, coins, settings and a random anonymous install ID are sent (not your character name). Required for suggestions.",
+            warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+            position = 0
+    )
+    default boolean enableServer()
+    {
+        return false;
+    }
+
+    @ConfigItem(
             keyName = "budget",
-            name = "Käytettävissä oleva potti (gp)",
-            description = "Maksimipääoma, jota käytetään flippaukseen. 0 = kaikki inventaarion kulta",
+            name = "Budget (gp)",
+            description = "Maximum capital to use for flipping. 0 = all coins in your inventory",
             position = 1
     )
     default long budget()
@@ -21,8 +33,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "minRoi",
-            name = "Minimi ROI (%)",
-            description = "Minimi tuottoprosentti verojen jälkeen",
+            name = "Minimum ROI (%)",
+            description = "Minimum return after GE tax",
             position = 2
     )
     default double minRoi()
@@ -32,8 +44,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "maxResults",
-            name = "Näytettävien tulosten määrä",
-            description = "Kuinka monta parasta ehdotusta haetaan",
+            name = "Number of suggestions",
+            description = "How many of the best suggestions to fetch",
             position = 3
     )
     @Range(min = 1, max = 100)
@@ -44,8 +56,9 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "filterMode",
-            name = "Suodatin",
-            description = "Aktiivinen flippaustila",
+            hidden = true,
+            name = "Filter",
+            description = "Flipping mode",
             position = 4
     )
     default FlipFilterMode filterMode()
@@ -55,8 +68,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "geSlots",
-            name = "GE-slotit käytössä",
-            description = "Montako Grand Exchange -slottia käytät (ilmaispelaaja 3, jäsen 8)",
+            name = "GE slots used",
+            description = "How many Grand Exchange slots you use (free-to-play 3, member 8)",
             position = 5
     )
     default int geSlots()
@@ -66,8 +79,9 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "useHistory",
-            name = "Käytä hintahistoriaa",
-            description = "Ohita esineet, joilla oma historiatesti (export_history.py) on ollut tappiollinen",
+            hidden = true,
+            name = "Use price history",
+            description = "Skip items that have been unprofitable in the historical backtest",
             position = 6
     )
     default boolean useHistory()
@@ -77,8 +91,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "minFillPct",
-            name = "Täyttötodennäköisyys (%)",
-            description = "Ehdotettu määrä rajataan siihen, joka historian mukaan täyttyy valitussa ajassa (Kuinka usein säädät tarjouksia) vähintään tällä todennäköisyydellä, sekä ostossa että myynnissä. 0 = pois käytöstä",
+            name = "Fill probability (%)",
+            description = "Limit the suggested quantity to what historically fills within your chosen time (How often do you adjust offers) with at least this probability, for both buying and selling. 0 = off",
             position = 8
     )
     @Range(min = 0, max = 95)
@@ -89,8 +103,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "priceMarket",
-            name = "Hinnat",
-            description = "Automaattinen: hardcore-maailmassa hardcore-hinnat (oma pörssi, ei GE-veroa), muuten main game -hinnat. Voit myös valita itse.",
+            name = "Prices",
+            description = "Automatic: hardcore prices on hardcore worlds (separate exchange, no GE tax), otherwise main game prices. You can also choose manually.",
             position = 8
     )
     default PriceMarket priceMarket()
@@ -100,8 +114,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "showHighlights",
-            name = "Korostukset",
-            description = "Korosta inventaarion myytävät esineet vihreällä ja näytä ruudulla ilmoitus, mitä pitää peruuttaa tai myydä",
+            name = "Highlights",
+            description = "Highlight items to sell in your inventory in green and show an on-screen notice of offers to modify or items to sell",
             position = 9
     )
     default boolean showHighlights()
@@ -111,8 +125,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "maxMovePct",
-            name = "Peruutussuositus: raja (%)",
-            description = "Suosittele tarjouksen tarkistusta vasta, kun tarjous ei enää täyty asetetulla hinnalla: markkina on näin monta prosenttia hintasi väärällä puolella (0 = vain pieni sietoraja)",
+            name = "Modify suggestion threshold (%)",
+            description = "Only suggest checking an offer once it can no longer fill at its price: the market is this many percent on the wrong side of your price (0 = small tolerance only)",
             position = 10
     )
     @Range(min = 0, max = 50)
@@ -123,8 +137,8 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "serverUrl",
-            name = "Palvelimen osoite",
-            description = "Palvelimen osoite (ei näy asetuksissa)",
+            name = "Server URL",
+            description = "Server URL (hidden)",
             position = 13,
             hidden = true
     )

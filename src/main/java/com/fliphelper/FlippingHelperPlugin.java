@@ -57,7 +57,6 @@ import net.runelite.api.events.VarClientIntChanged;
 import net.runelite.api.events.VarClientStrChanged;
 import net.runelite.api.widgets.InterfaceID;
 import net.runelite.api.widgets.Widget;
-import net.runelite.client.RuneLite;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -78,6 +77,8 @@ import net.runelite.client.util.ImageUtil;
 @Slf4j
 @PluginDescriptor(
         name = "FlipForge",
+        internalName = "flipforge",
+        legacyDataDirectory = "flippinghelper",
         description = "Predictive Grand Exchange flipping helper with overlay, click-to-fill and E/Enter hotkey support",
         tags = {"ge", "grand exchange", "flipping", "market", "osrs"}
 )
@@ -854,23 +855,23 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         StringBuilder sb = new StringBuilder();
         if (RemoteClient.GAME_HARDCORE.equals(activeGame))
         {
-            sb.append(". Hardcore-hinnat (ei veroa)");
+            sb.append(". Hardcore prices (no tax)");
         }
         if (remote.excluded > 0)
         {
-            sb.append(". Ohitettu ").append(remote.excluded).append(" (ostoraja täynnä / jo slotissa)");
+            sb.append(". Skipped ").append(remote.excluded).append(" (buy limit reached / already in a slot)");
         }
         if (remote.membersRemoved > 0)
         {
-            sb.append(sb.length() > 0 ? ", " : ". ").append("F2P: jäsenesineet pois");
+            sb.append(sb.length() > 0 ? ", " : ". ").append("F2P: members items removed");
         }
         if (remote.fillDropped > 0)
         {
-            sb.append(sb.length() > 0 ? ", t" : ". T").append("äyttömalli pudotti ").append(remote.fillDropped);
+            sb.append(sb.length() > 0 ? ", f" : ". F").append("ill model removed ").append(remote.fillDropped);
         }
         if (remote.capitalFloor > 0L)
         {
-            sb.append(sb.length() > 0 ? ", " : ". ").append("voittoraja ").append(FlippingPanel.formatGp(remote.capitalFloor));
+            sb.append(sb.length() > 0 ? ", " : ". ").append("profit floor ").append(FlippingPanel.formatGp(remote.capitalFloor));
         }
         return sb.toString();
     }
@@ -1567,7 +1568,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         applySelection(currentUsable());
         if (paused)
         {
-            pushStatus("Tauolla");
+            pushStatus("Paused");
             tickStatusActive = true;
         }
     }
@@ -1608,9 +1609,18 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         applySelection(currentUsable());
     }
 
-    private java.nio.file.Path ledgerPath()
+    /** Kirjanpidon tiedosto RuneLiten plugin-datakansiossa (vanha .runelite/flippinghelper siirtyy sinne itsestään). */
+    private net.runelite.client.util.Filepath ledgerPath()
     {
-        return RuneLite.RUNELITE_DIR.toPath().resolve("flippinghelper").resolve("ledger.json");
+        try
+        {
+            return getPluginDirectory().joinSegment("ledger.json");
+        }
+        catch (java.io.IOException | RuntimeException ex)
+        {
+            log.warn("FlipForge-datakansiota ei voitu avata, kirjanpitoa ei tallenneta", ex);
+            return null;
+        }
     }
 
     /** Lataa tallennetut positiot ja ostohinnat edelliseltä kerralta. */
@@ -2109,7 +2119,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             ledger.setPositions(profitCalculator.getOpenPositions());
             persistLedger();
             pushStats();
-            pushStatus("Omistukset tarkistettu: korjattu " + trimmed + " riviä (ei enää hallussa).");
+            pushStatus("Holdings checked: removed " + trimmed + " rows (no longer held).");
         }
     }
 
@@ -2158,7 +2168,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             int geId = detectSelectedGeItemId();
             if (geId <= 0)
             {
-                status = "FlipForge: valitse esine";
+                status = "FlipForge: choose an item";
                 return;
             }
             Integer wantQty = parseIntOrNull(computeValueFor(true));
@@ -2166,8 +2176,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             if (wantQty == null && wantPrice == null)
             {
                 status = findCandidateByItemId(geId) == null
-                        ? "FlipForge: ei ehdotusta tälle esineelle"
-                        : "FlipForge: ei arvoja (raha / slotit / ostoraja?)";
+                        ? "FlipForge: no suggestion for this item"
+                        : "FlipForge: no values (coins / slots / buy limit?)";
                 return;
             }
             int curQty = client.getVarbitValue(net.runelite.api.gameval.VarbitID.GE_NEWOFFER_QUANTITY);
@@ -2175,7 +2185,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             long curPrice = client.getVarpLongValue(net.runelite.api.gameval.VarPlayerID.GE_NEWOFFER_PRICE);
             boolean qtyOk = wantQty == null || curQty == wantQty;
             boolean priceOk = wantPrice == null || curPrice == wantPrice;
-            status = "FlipForge: " + (wantQty != null ? wantQty + " kpl x " : "")
+            status = "FlipForge: " + (wantQty != null ? wantQty + " x " : "")
                     + (wantPrice != null ? gp(wantPrice) + " gp" : "?")
                     + (qtyOk && priceOk ? "  OK" : "");
             if (!qtyOk || !priceOk)
@@ -2185,7 +2195,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 priceR = priceOk ? null : btn[1];
                 if ((!qtyOk && qtyR == null) || (!priceOk && priceR == null))
                 {
-                    status += "  (nappia ei löytynyt)";
+                    status += "  (button not found)";
                 }
             }
             if (qtyOk && priceOk && curQty > 0 && curPrice > 0 && confirmVisible)
@@ -2345,7 +2355,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 graphics.fillRect(r.x, r.y, r.width, r.height);
                 graphics.setColor(new Color(255, 200, 40, 230));
                 graphics.drawRect(r.x - 1, r.y - 1, r.width + 2, r.height + 2);
-                drawSetupLabel(graphics, r, "Klikkaa + [E]");
+                drawSetupLabel(graphics, r, "Click + [E]");
             }
         }
         if (c != null && c.width > 0)
@@ -2431,8 +2441,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         ItemMarketData m = latestMarketData.get(best.getItemId());
         String name = (m != null && m.getName() != null) ? m.getName() : "Item #" + best.getItemId();
         return price > 0
-                ? String.format(Locale.US, "Myy nyt: %,d × %s @ %,d gp", best.getQuantity(), name, price)
-                : String.format(Locale.US, "Myy nyt: %,d × %s", best.getQuantity(), name);
+                ? String.format(Locale.US, "Sell now: %,d × %s @ %,d gp", best.getQuantity(), name, price)
+                : String.format(Locale.US, "Sell now: %,d × %s", best.getQuantity(), name);
     }
 
     private void pushNotice(String text)
@@ -2502,7 +2512,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             this.activeCandidate = null;
             pushSuggestion(List.of());
-            pushStatus("Tauolla");
+            pushStatus("Paused");
             tickStatusActive = true;
             return;
         }
@@ -2513,7 +2523,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             this.activeCandidate = null;
             pushSuggestion(List.of());
-            pushStatus("Ei kolikoita (" + invCoins + " gp)");
+            pushStatus("No coins (" + invCoins + " gp)");
             tickStatusActive = true;
             return;
         }
@@ -2521,7 +2531,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             this.activeCandidate = null;
             pushSuggestion(List.of());
-            pushStatus(getFreeSlots() <= 0 ? "Kaikki GE-slotit käytössä" : "Slotti varattu myynnille");
+            pushStatus(getFreeSlots() <= 0 ? "All GE slots in use" : "Slot reserved for selling");
             tickStatusActive = true;
             return;
         }
@@ -2531,7 +2541,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             this.activeCandidate = null;
             pushSuggestion(usable);
-            pushStatus("Ei sopivaa ehdotusta (" + availableGold + " gp)");
+            pushStatus("No suitable suggestion (" + availableGold + " gp)");
             tickStatusActive = true;
             return;
         }
@@ -2768,9 +2778,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
 
     private static String describeModify(ModifyAction m)
     {
-        String head = m.loss > 0L ? "Myy tappiolla" : (m.selling ? "Muokkaa myynti" : "Muokkaa osto");
+        String head = m.loss > 0L ? "Sell at a loss" : (m.selling ? "Modify sell" : "Modify buy");
         return head + ": " + gp(m.remaining) + " x " + m.name + " " + gp(m.oldPrice) + " -> " + gp(m.newPrice) + " gp"
-                + (m.loss > 0L ? " (tappio " + gp(m.loss) + " gp)" : "") + " - slotti " + (m.slot + 1);
+                + (m.loss > 0L ? " (loss " + gp(m.loss) + " gp)" : "") + " - slot " + (m.slot + 1);
     }
 
     /** Muokkausehdotus tälle esineelle ja puolelle, jos sellainen on. */
@@ -2807,13 +2817,13 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             SwingUtilities.invokeLater(() -> p.setModifyAction(null, null, null));
             return;
         }
-        String title = (m.loss > 0L ? "Myy tappiolla " : (m.selling ? "Muokkaa myynti " : "Muokkaa osto "))
+        String title = (m.loss > 0L ? "Sell at a loss " : (m.selling ? "Modify sell " : "Modify buy "))
                 + gp(m.remaining) + " × " + m.name;
-        String price = gp(m.oldPrice) + " → " + gp(m.newPrice) + " gp (slotti " + (m.slot + 1) + ")";
+        String price = gp(m.oldPrice) + " → " + gp(m.newPrice) + " gp (slot " + (m.slot + 1) + ")";
         String detail = m.loss > 0L
-                ? "Ei täyttynyt pitkään aikaan: tappio " + gp(m.loss) + " gp"
-                : (m.selling ? "Markkina laski hintasi alle" : "Markkina nousi hintasi yli")
-                + (list.size() > 1 ? " · muokkauksia " + list.size() : "");
+                ? "Not filled for a long time: loss " + gp(m.loss) + " gp"
+                : (m.selling ? "Market dropped below your price" : "Market rose above your price")
+                + (list.size() > 1 ? " · modifications " + list.size() : "");
         SwingUtilities.invokeLater(() -> p.setModifyAction(title, price, detail));
     }
 
@@ -2888,7 +2898,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         List<String> out = new ArrayList<>();
         for (Integer id : ids)
         {
-            out.add("Myy: " + itemDisplayName(id));
+            out.add("Sell: " + itemDisplayName(id));
         }
         return out;
     }
@@ -3020,9 +3030,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 if (newPriceStale > 0L && Math.abs(newPriceStale - offer.price) >= minStep)
                 {
                     slots.add(slot);
-                    reasons.add("Ei yhtään kauppaa " + (unfilledAgeMs / 60_000L) + " min"
-                            + String.format(Locale.US, " -> muokkaa hintaan %,d gp", newPriceStale) + " - "
-                            + (offer.selling ? "Myynti" : "Osto") + " slotti " + (slot + 1) + " (" + market.getName() + ")");
+                    reasons.add("No trades for " + (unfilledAgeMs / 60_000L) + " min"
+                            + String.format(Locale.US, " -> modify to %,d gp", newPriceStale) + " - "
+                            + (offer.selling ? "Sell" : "Buy") + " slot " + (slot + 1) + " (" + market.getName() + ")");
                 }
                 continue;
             }
@@ -3032,14 +3042,14 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 log.debug("Peruutussuositus slotti {} ({}): hinta {}, viite {}, ero {}, sietoraja {}, kannattamaton {}",
                         slot + 1, market.getName(), offer.price, referencePrice, gap, tolerance, unprofitable);
                 slots.add(slot);
-                String sideText = offer.selling ? "Myynti" : "Osto";
-                String actionText = unprofitable ? "Poista/muokkaa (tuotto miinuksella tai lähellä nollaa)"
-                        : "Muokkaa/poista (tarjous ei täyty: markkina " + (offer.selling ? "alle" : "yli") + " hintasi)";
+                String sideText = offer.selling ? "Sell" : "Buy";
+                String actionText = unprofitable ? "Cancel/modify (profit negative or near zero)"
+                        : "Modify/cancel (offer won't fill: market " + (offer.selling ? "below" : "above") + " your price)";
                 long newPrice = suggestedModifyPrice(offer, market);
                 String fix = newPrice > 0L
-                        ? String.format(Locale.US, " -> muokkaa hintaan %,d gp", newPrice)
-                        : " -> peruuta";
-                reasons.add(actionText + fix + " - " + sideText + " slotti " + (slot + 1) + " (" + market.getName() + ")");
+                        ? String.format(Locale.US, " -> modify to %,d gp", newPrice)
+                        : " -> cancel";
+                reasons.add(actionText + fix + " - " + sideText + " slot " + (slot + 1) + " (" + market.getName() + ")");
             }
         }
 
@@ -3247,8 +3257,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             return;
         }
         inputHint = quantity
-                ? "Paina [E] asettaaksesi FlipForge -määrän: " + value
-                : "Paina [E] asettaaksesi FlipForge -hinnan: " + value + " gp";
+                ? "Press [E] to set FlipForge quantity: " + value
+                : "Press [E] to set FlipForge price: " + value + " gp";
     }
 
     @Subscribe
@@ -3398,7 +3408,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             setupQtyHighlight = null;
             setupPriceHighlight = null;
             setupConfirmHighlight = null;
-            setupStatusText = "FlipForge: virhe " + describeError(ex);
+            setupStatusText = "FlipForge: error " + describeError(ex);
         }
         detectOfferSideFromGe();
         ensureAffordableActiveCandidate();
@@ -3413,7 +3423,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             log.debug("E-vihjeen laskenta epäonnistui", ex);
             inputHint = null;
-            setupStatusText = "FlipForge: E-virhe " + describeError(ex);
+            setupStatusText = "FlipForge: E error " + describeError(ex);
         }
         pushNotice(cancelRecommendation);
         pushModify();
@@ -3524,6 +3534,11 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             clientThread.invokeLater(this::updateActiveGame);
             return;
         }
+        if ("enableServer".equals(event.getKey()))
+        {
+            verifyKeyAsync();
+            return;
+        }
         if ("filterMode".equals(event.getKey())
                 || "budget".equals(event.getKey())
                 || "minRoi".equals(event.getKey())
@@ -3548,7 +3563,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 // Haun ensimmäinen tulos on eri esine kuin ehdotus: ei valita väärää. Klikkaa vihreällä korostettua riviä.
                 e.consume();
-                pushStatus("Haun ensimmäinen tulos ei ole ehdotettu esine. Klikkaa vihreällä korostettua riviä.");
+                pushStatus("The first search result is not the suggested item. Click the row highlighted in green.");
                 return;
             }
             FlipCandidate candidate = getTopCandidate();
@@ -3624,10 +3639,20 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private void checkKeyNow()
     {
         lastKeyCheckMs = System.currentTimeMillis();
+        if (!config.enableServer())
+        {
+            keyValid = false;
+            FlippingPanel p = panel;
+            if (p != null)
+            {
+                p.setKeyStatus("To get suggestions, enable: RuneLite settings → FlipForge → Use FlipForge server.", false);
+            }
+            return;
+        }
         RemoteClient.KeyResult result = remoteClient().verify(config.serverUrl(), clientId);
         boolean ok = result.status != RemoteClient.KeyCheck.INVALID;
         String message = result.status == RemoteClient.KeyCheck.UNREACHABLE
-                ? "Palvelin ei vastaa, yritetään uudelleen." : result.message;
+                ? "Server not responding, retrying." : result.message;
         keyValid = ok;
         FlippingPanel p = panel;
         if (p != null)
@@ -3663,7 +3688,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         sellHighlightIds = Set.of();
         inputHint = null;
         pushSuggestion(List.of());
-        pushStatus("Ei yhteyttä FlipForge-palvelimeen.");
+        pushStatus(config.enableServer() ? "No connection to the FlipForge server."
+                : "Server disabled (settings → Use FlipForge server).");
     }
 
     /** Hakee omistetuille esineille 3 h historian ja laskee myyntitavoitteen. Blokkaava: vain taustasäikeestä. */
@@ -3749,7 +3775,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             lockEverything();
             return;
         }
-        pushStatus("Haetaan markkinadataa...");
+        pushStatus("Fetching market data...");
         tickStatusActive = false;
 
         long availableSnapshot = getAvailableGold();
@@ -3809,20 +3835,20 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                         FlippingPanel kp = panel;
                         if (kp != null)
                         {
-                            kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.", false);
+                            kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "The server refused the connection. Update FlipForge.", false);
                         }
                         lockEverything();
                     }
                     else
                     {
-                        pushStatus("Palvelin ei vastaa (" + ex.getMessage() + "), käytetään edellisiä ehdotuksia.");
+                        pushStatus("Server not responding (" + ex.getMessage() + "), using previous suggestions.");
                     }
                     return;
                 }
                 catch (java.io.IOException ex)
                 {
                     log.debug("Palvelinyhteys epäonnistui", ex);
-                    pushStatus("Palvelin ei vastaa, käytetään edellisiä ehdotuksia.");
+                    pushStatus("Server not responding, using previous suggestions.");
                     return;
                 }
                 List<FlipCandidate> rawResults = remote.candidates;
@@ -3842,14 +3868,14 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 int pricedCount = remote.priced;
                 pushStatus(usableResults.isEmpty()
                         ? String.format(Locale.ROOT,
-                                "Ei sopivaa ehdotusta (%d gp). Analyysi %d ehdokasta%s, hinnoiteltu %d, historiasuodatus -%d, vapaita ostoslotteja %d%s",
+                                "No suitable suggestion (%d gp). Analyzed %d items%s, priced %d, history filter -%d, free buy slots %d%s",
                                 availableSnapshot, analyzedCount,
-                                historyTried > 0 ? ", historia haettu " + historyOk + "/" + historyTried : "",
+                                historyTried > 0 ? ", history fetched " + historyOk + "/" + historyTried : "",
                                 pricedCount, removedByHistory, getFreeBuySlots(),
-                                minProfitSnap > 0L ? ", minimivoitto " + FlippingPanel.formatGp(minProfitSnap) : "")
+                                minProfitSnap > 0L ? ", min profit " + FlippingPanel.formatGp(minProfitSnap) : "")
                                 + filterNote(remote)
-                        : "Päivitetty (" + usableResults.size() + " ehdotusta"
-                        + (remote.historyItems > 0 && config.useHistory() ? ", historia " + remote.historyItems + " esinettä" : "")
+                        : "Updated (" + usableResults.size() + " suggestions"
+                        + (remote.historyItems > 0 && config.useHistory() ? ", history " + remote.historyItems + " items" : "")
                         + ")" + filterNote(remote));
             }
             catch (RemoteClient.ServerException ex)
@@ -3860,19 +3886,19 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                     FlippingPanel kp = panel;
                     if (kp != null)
                     {
-                        kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.", false);
+                        kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "The server refused the connection. Update FlipForge.", false);
                     }
                     lockEverything();
                 }
                 else
                 {
-                    pushStatus("Palvelin ei vastaa (" + ex.getMessage() + "), käytetään edellisiä tietoja.");
+                    pushStatus("Server not responding (" + ex.getMessage() + "), using previous data.");
                 }
             }
             catch (Exception ex)
             {
                 log.debug("Flip analysis failed", ex);
-                pushStatus("Virhe haussa: " + ex.getMessage());
+                pushStatus("Fetch error: " + ex.getMessage());
             }
         });
     }

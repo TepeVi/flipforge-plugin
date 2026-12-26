@@ -3,7 +3,7 @@ package com.fliphelper;
 /** Minkä talouden hinnoilla ehdotetaan: tavalliset maailmat vai hardcore-maailmat (oma pörssi, ei veroa). */
 public enum PriceMarket
 {
-    AUTO("Automaattinen (maailman mukaan)"),
+    AUTO("Automatic (by world)"),
     MAIN("Main game"),
     HARDCORE("Hardcore");
 

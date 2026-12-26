@@ -3,9 +3,9 @@ package com.fliphelper;
 /** Suurin sallittu riskitaso ehdotuksille. */
 public enum RiskFilter
 {
-    LOW("Matala"),
-    MEDIUM("Kesk."),
-    HIGH("Korkea");
+    LOW("Low"),
+    MEDIUM("Med."),
+    HIGH("High");
 
     private final String label;
 

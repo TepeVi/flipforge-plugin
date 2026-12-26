@@ -77,7 +77,7 @@ final class RemoteClient
         String history = historyUrl(baseUrl);
         if (history == null || clientId == null || clientId.isBlank())
         {
-            return new KeyResult(KeyCheck.INVALID, "Palvelimen osoite tai asennustunniste puuttuu.");
+            return new KeyResult(KeyCheck.INVALID, "Server URL or install ID missing.");
         }
         String url = history.substring(0, history.length() - "/v1/history".length()) + "/v1/verify";
         Request request = new Request.Builder().url(url)
@@ -89,12 +89,12 @@ final class RemoteClient
             int code = response.code();
             if (code == 200)
             {
-                return new KeyResult(KeyCheck.OK, "Yhdistetty FlipForge-palvelimeen.");
+                return new KeyResult(KeyCheck.OK, "Connected to the FlipForge server.");
             }
             if (code == 400 || code == 401 || code == 403)
             {
                 String msg = errorMessage(response);
-                return new KeyResult(KeyCheck.INVALID, msg != null ? msg : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.");
+                return new KeyResult(KeyCheck.INVALID, msg != null ? msg : "The server refused the connection. Update FlipForge.");
             }
             return new KeyResult(KeyCheck.UNREACHABLE, null);
         }
@@ -148,7 +148,7 @@ final class RemoteClient
         String history = historyUrl(baseUrl);
         if (history == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
+            throw new ServerException(401, "Server URL or install ID missing.");
         }
         String url = history.substring(0, history.length() - "/v1/history".length()) + "/v1/suggest";
         Request request = new Request.Builder().url(url)
@@ -165,7 +165,7 @@ final class RemoteClient
             ResponseBody body = response.body();
             if (body == null)
             {
-                throw new IOException("tyhjä vastaus");
+                throw new IOException("empty response");
             }
             JsonObject root = new JsonParser().parse(body.string()).getAsJsonObject();
             SuggestResult out = new SuggestResult();
@@ -208,7 +208,7 @@ final class RemoteClient
         }
         catch (IllegalStateException | NullPointerException | ClassCastException ex)
         {
-            throw new IOException("virheellinen vastaus", ex);
+            throw new IOException("invalid response", ex);
         }
     }
 
@@ -228,7 +228,7 @@ final class RemoteClient
         String url = endpoint(baseUrl, path);
         if (url == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
+            throw new ServerException(401, "Server URL or install ID missing.");
         }
         Request request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
@@ -243,13 +243,13 @@ final class RemoteClient
             ResponseBody body = response.body();
             if (body == null)
             {
-                throw new IOException("tyhjä vastaus");
+                throw new IOException("empty response");
             }
             return new JsonParser().parse(body.string()).getAsJsonObject();
         }
         catch (IllegalStateException | ClassCastException ex)
         {
-            throw new IOException("virheellinen vastaus", ex);
+            throw new IOException("invalid response", ex);
         }
     }
 
@@ -262,7 +262,7 @@ final class RemoteClient
         JsonObject root = getJson(baseUrl, clientId, "/v1/market" + gameQuery("?", game));
         if (!root.has("items") || !root.get("items").isJsonObject())
         {
-            throw new IOException("virheellinen vastaus");
+            throw new IOException("invalid response");
         }
         JsonObject items = root.getAsJsonObject("items");
         Map<Integer, ItemMarketData> out = new HashMap<>(items.size() * 2);
@@ -288,7 +288,7 @@ final class RemoteClient
         }
         catch (RuntimeException ex)
         {
-            throw new IOException("virheellinen vastaus", ex);
+            throw new IOException("invalid response", ex);
         }
         return out;
     }
@@ -317,7 +317,7 @@ final class RemoteClient
         }
         catch (RuntimeException ex)
         {
-            throw new IOException("virheellinen vastaus", ex);
+            throw new IOException("invalid response", ex);
         }
         return out;
     }
@@ -352,7 +352,7 @@ final class RemoteClient
         String url = endpoint(baseUrl, "/v1/ledger");
         if (url == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
+            throw new ServerException(401, "Server URL or install ID missing.");
         }
         JsonObject body = new JsonObject();
         body.addProperty("baseUpdated", baseUpdated);
@@ -371,13 +371,13 @@ final class RemoteClient
             ResponseBody rb = response.body();
             if (rb == null)
             {
-                throw new IOException("tyhjä vastaus");
+                throw new IOException("empty response");
             }
             return new JsonParser().parse(rb.string()).getAsJsonObject().get("updated").getAsLong();
         }
         catch (IllegalStateException | NullPointerException | ClassCastException ex)
         {
-            throw new IOException("virheellinen vastaus", ex);
+            throw new IOException("invalid response", ex);
         }
     }
 

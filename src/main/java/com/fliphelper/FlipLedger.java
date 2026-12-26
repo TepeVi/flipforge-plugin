@@ -5,10 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.BufferedReader;
 import java.nio.file.StandardCopyOption;
+import net.runelite.client.util.Filepath;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -158,7 +157,7 @@ public class FlipLedger
     private final Map<Integer, List<long[]>> limitBuys = new HashMap<>();
     public static final long LIMIT_WINDOW_MS = 4L * 60L * 60L * 1000L;
     private List<Position> positions = new ArrayList<>();
-    private Path file;
+    private Filepath file;
     private int version = 0;
     /** Viimeisin paikallinen tallennusaika (ms). Synkronoinnissa verrataan palvelimen versioon. */
     private long updated = 0L;
@@ -173,7 +172,7 @@ public class FlipLedger
         return updated;
     }
 
-    public synchronized void load(Path path)
+    public synchronized void load(Filepath path)
     {
         this.file = path;
         history.clear();
@@ -183,9 +182,19 @@ public class FlipLedger
         updated = 0L;
         try
         {
-            if (path != null && Files.isRegularFile(path))
+            if (path != null && path.isFile())
             {
-                parseInto(new String(Files.readAllBytes(path), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader r = path.openBufferedReader())
+                {
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = r.read(buf)) > 0)
+                    {
+                        sb.append(buf, 0, n);
+                    }
+                }
+                parseInto(sb.toString());
             }
         }
         catch (IOException | RuntimeException ex)
@@ -322,10 +331,11 @@ public class FlipLedger
         JsonObject root = toJson();
         try
         {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.write(tmp, root.toString().getBytes(StandardCharsets.UTF_8));
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            Filepath dir = file.getParent();
+            dir.createDirectories();
+            Filepath tmp = dir.joinSegment(file.getFileName() + ".tmp");
+            tmp.write(root.toString());
+            tmp.moveTo(file, StandardCopyOption.REPLACE_EXISTING);
         }
         catch (IOException ex)
         {

@@ -78,7 +78,7 @@ public class FlippingPanel extends PluginPanel
     private static final Color BLUE = new Color(90, 180, 255);
     private static final Color SEGMENT_OFF = new Color(55, 55, 55);
 
-    private static final Locale FI = new Locale("fi", "FI");
+    private static final Locale FI = Locale.US;
     private final NumberFormat nf = NumberFormat.getIntegerInstance(FI);
 
     private final Listener listener;
@@ -105,7 +105,7 @@ public class FlippingPanel extends PluginPanel
 
     private final List<JButton> horizonButtons = new ArrayList<>();
     private final List<JButton> riskButtons = new ArrayList<>();
-    private final IconButton pauseButton = new IconButton(IconButton.Kind.PAUSE, "Tauko: lopeta ehdotukset");
+    private final IconButton pauseButton = new IconButton(IconButton.Kind.PAUSE, "Pause suggestions");
 
     private int horizonMinutes;
     private RiskFilter risk;
@@ -168,7 +168,7 @@ public class FlippingPanel extends PluginPanel
         box.setBackground(ColorScheme.DARK_GRAY_COLOR);
         box.setAlignmentX(LEFT_ALIGNMENT);
         style(keyStatusLabel, Font.PLAIN, 11, Color.LIGHT_GRAY);
-        keyStatusLabel.setText("Yhdistetään palvelimeen...");
+        keyStatusLabel.setText("Connecting to server...");
         box.add(keyStatusLabel);
         return box;
     }
@@ -226,20 +226,20 @@ public class FlippingPanel extends PluginPanel
         row.setBackground(ColorScheme.DARK_GRAY_COLOR);
         row.setAlignmentX(LEFT_ALIGNMENT);
 
-        IconButton refresh = new IconButton(IconButton.Kind.REFRESH, "Päivitä markkinadata");
+        IconButton refresh = new IconButton(IconButton.Kind.REFRESH, "Refresh market data");
         refresh.addActionListener(e -> listener.onRefresh());
 
         pauseButton.addActionListener(e -> {
             paused = !paused;
             pauseButton.setKind(paused ? IconButton.Kind.PLAY : IconButton.Kind.PAUSE);
-            pauseButton.setToolTipText(paused ? "Jatka ehdotuksia" : "Tauko: lopeta ehdotukset");
+            pauseButton.setToolTipText(paused ? "Resume suggestions" : "Pause suggestions");
             listener.onPausedChanged(paused);
         });
 
-        IconButton next = new IconButton(IconButton.Kind.NEXT, "Seuraava ehdotus");
+        IconButton next = new IconButton(IconButton.Kind.NEXT, "Next suggestion");
         next.addActionListener(e -> listener.onNext());
 
-        IconButton block = new IconButton(IconButton.Kind.BLOCK, "Estä tämä esine (Palauta estetyt -napista takaisin)");
+        IconButton block = new IconButton(IconButton.Kind.BLOCK, "Block this item (undo with Unblock all)");
         block.addActionListener(e -> listener.onBlock());
 
         row.add(refresh);
@@ -256,7 +256,7 @@ public class FlippingPanel extends PluginPanel
         box.setBackground(ColorScheme.DARK_GRAY_COLOR);
         box.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel horizonTitle = new JLabel("Kuinka usein säädät tarjouksia?");
+        JLabel horizonTitle = new JLabel("How often do you adjust offers?");
         style(horizonTitle, Font.PLAIN, 11, Color.WHITE);
         box.add(horizonTitle);
         box.add(gap(3));
@@ -279,7 +279,7 @@ public class FlippingPanel extends PluginPanel
         box.add(horizonRow);
         box.add(gap(6));
 
-        JLabel riskTitle = new JLabel("Riskitaso (enintään)");
+        JLabel riskTitle = new JLabel("Max risk");
         style(riskTitle, Font.PLAIN, 11, Color.WHITE);
         box.add(riskTitle);
         box.add(gap(3));
@@ -301,7 +301,7 @@ public class FlippingPanel extends PluginPanel
         box.add(riskRow);
         box.add(gap(6));
 
-        JLabel profitTitle = new JLabel("Minimivoitto / flippi");
+        JLabel profitTitle = new JLabel("Min profit / flip");
         style(profitTitle, Font.PLAIN, 11, Color.WHITE);
         box.add(profitTitle);
         box.add(gap(3));
@@ -313,8 +313,8 @@ public class FlippingPanel extends PluginPanel
         {
             long value = MIN_PROFIT_VALUES[i];
             JButton b = segment(MIN_PROFIT_LABELS[i]);
-            b.setToolTipText(value == 0L ? "Ei vähimmäisvoittoa"
-                    : "Näytä vain ehdotukset, joissa odotettu voitto on vähintään " + nf.format(value) + " gp");
+            b.setToolTipText(value == 0L ? "No minimum profit"
+                    : "Only show suggestions with an expected profit of at least " + nf.format(value) + " gp");
             b.addActionListener(e -> {
                 minProfit = value;
                 styleSegments();
@@ -326,11 +326,11 @@ public class FlippingPanel extends PluginPanel
         box.add(profitRow);
         box.add(gap(4));
 
-        JButton defaults = linkButton("Oletusasetukset");
-        defaults.setToolTipText("Palauttaa kaikki asetukset oletuksiin ");
+        JButton defaults = linkButton("Reset to defaults");
+        defaults.setToolTipText("Reset all FlipForge settings to their defaults");
         defaults.addActionListener(e -> {
             int ok = javax.swing.JOptionPane.showConfirmDialog(this,
-                    "Palautetaanko kaikki FlipForgen asetukset oletuksiin?",
+                    "Reset all FlipForge settings to their defaults?",
                     "FlipForge", javax.swing.JOptionPane.OK_CANCEL_OPTION);
             if (ok != javax.swing.JOptionPane.OK_OPTION)
             {
@@ -364,9 +364,9 @@ public class FlippingPanel extends PluginPanel
 
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-        JLabel title = new JLabel("Istunto");
+        JLabel title = new JLabel("Session");
         style(title, Font.BOLD, 11, ColorScheme.LIGHT_GRAY_COLOR);
-        JButton reset = linkButton("Nollaa istunto");
+        JButton reset = linkButton("Reset session");
         reset.addActionListener(e -> listener.onResetSession());
         header.add(title, BorderLayout.WEST);
         header.add(reset, BorderLayout.EAST);
@@ -376,7 +376,7 @@ public class FlippingPanel extends PluginPanel
 
         JPanel profitRow = new JPanel(new BorderLayout());
         profitRow.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-        JLabel profitCaption = new JLabel("Voitto:");
+        JLabel profitCaption = new JLabel("Profit:");
         style(profitCaption, Font.PLAIN, 11, ColorScheme.LIGHT_GRAY_COLOR);
         style(profitValue, Font.BOLD, 16, GREEN);
         profitRow.add(profitCaption, BorderLayout.WEST);
@@ -385,12 +385,12 @@ public class FlippingPanel extends PluginPanel
         box.add(profitRow);
         box.add(gap(4));
 
-        box.add(statRow("Avoin voitto", unrealizedValue));
-        box.add(statRow("Flippejä tehty", flipsValue));
+        box.add(statRow("Unrealized", unrealizedValue));
+        box.add(statRow("Flips", flipsValue));
         box.add(statRow("ROI", roiValue));
-        box.add(statRow("Kesto", timeValue));
-        box.add(statRow("Voitto / h", hourlyValue));
-        box.add(statRow("Salkun arvo", portfolioValue));
+        box.add(statRow("Duration", timeValue));
+        box.add(statRow("Profit / h", hourlyValue));
+        box.add(statRow("Portfolio value", portfolioValue));
         return box;
     }
 
@@ -403,9 +403,9 @@ public class FlippingPanel extends PluginPanel
 
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(ColorScheme.DARK_GRAY_COLOR);
-        JLabel title = new JLabel("Omistukset");
+        JLabel title = new JLabel("Holdings");
         style(title, Font.BOLD, 11, ColorScheme.LIGHT_GRAY_COLOR);
-        JButton unblock = linkButton("Palauta estetyt");
+        JButton unblock = linkButton("Unblock all");
         unblock.addActionListener(e -> listener.onResetBlocked());
         header.add(title, BorderLayout.WEST);
         header.add(unblock, BorderLayout.EAST);
@@ -429,9 +429,9 @@ public class FlippingPanel extends PluginPanel
 
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(ColorScheme.DARK_GRAY_COLOR);
-        JLabel title = new JLabel("Historia");
+        JLabel title = new JLabel("History");
         style(title, Font.BOLD, 11, ColorScheme.LIGHT_GRAY_COLOR);
-        JButton clear = linkButton("Tyhjennä");
+        JButton clear = linkButton("Clear");
         clear.addActionListener(e -> listener.onClearHistory());
         header.add(title, BorderLayout.WEST);
         header.add(clear, BorderLayout.EAST);
@@ -456,17 +456,17 @@ public class FlippingPanel extends PluginPanel
     {
         if (count == 0)
         {
-            historySummary.setText("Ei vielä tallennettuja flippejä");
+            historySummary.setText("No flips recorded yet");
             historySummary.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
         }
         else
         {
-            historySummary.setText(String.format(FI, "Yhteensä %s gp · %d flippiä · %d %% voitollisia",
+            historySummary.setText(String.format(FI, "Total %s gp · %d flips · %d %% profitable",
                     formatGp(totalProfit), count, Math.round(100.0 * wins / count)));
             historySummary.setForeground(totalProfit >= 0 ? GREEN : RED);
         }
         historyBox.removeAll();
-        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("dd.MM. HH:mm");
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("MMM d HH:mm");
         for (FlipLedger.Entry e : recent)
         {
             JPanel row = new JPanel(new BorderLayout());
@@ -477,8 +477,8 @@ public class FlippingPanel extends PluginPanel
             style(value, Font.PLAIN, 10, e.getProfit() >= 0 ? GREEN : RED);
             row.add(name, BorderLayout.CENTER);
             row.add(value, BorderLayout.EAST);
-            row.setToolTipText(df.format(new java.util.Date(e.getTime())) + " · osto "
-                    + nf.format(e.getBuyPrice()) + " → myynti " + nf.format(e.getSellPrice()) + " gp");
+            row.setToolTipText(df.format(new java.util.Date(e.getTime())) + " · buy "
+                    + nf.format(e.getBuyPrice()) + " → sell " + nf.format(e.getSellPrice()) + " gp");
             row.setAlignmentX(LEFT_ALIGNMENT);
             historyBox.add(row);
         }
@@ -528,7 +528,7 @@ public class FlippingPanel extends PluginPanel
         titleLabel.setForeground(Color.WHITE);
         if (candidate == null)
         {
-            titleLabel.setText(paused ? "Tauolla" : "Ei ehdotusta");
+            titleLabel.setText(paused ? "Paused" : "No suggestion");
             priceLabel.setText(" ");
             profitLabel.setText(" ");
             detailLabel.setText(" ");
@@ -537,19 +537,16 @@ public class FlippingPanel extends PluginPanel
         }
 
         long totalProfit = (long) candidate.getNetProfitPerItem() * Math.max(1, quantity);
-        titleLabel.setText("<html>Osta " + nf.format(quantity) + " × " + escape(candidate.getName()) + "</html>");
-        priceLabel.setText("hintaan " + nf.format(candidate.getRecommendedBuyPrice())
-                + " gp, myy " + nf.format(candidate.getRecommendedSellPrice()) + " gp");
+        titleLabel.setText("<html>Buy " + nf.format(quantity) + " × " + escape(candidate.getName()) + "</html>");
+        priceLabel.setText("at " + nf.format(candidate.getRecommendedBuyPrice())
+                + " gp, sell at " + nf.format(candidate.getRecommendedSellPrice()) + " gp");
         profitLabel.setText("+" + formatGp(totalProfit) + " · ~" + formatMinutes(candidate.getEstimatedFillMinutes()));
-        String trend = candidate.getPredictedTrend();
-        String dip = trend != null && trend.startsWith("Notkahdus") ? " · notkahdus"
-                : trend != null && trend.startsWith("Tilasto") ? " · tilasto" : "";
         String fill = candidate.getPBuy() > 0.0
-                ? String.format(FI, " · täyttyy %d %% / %s", Math.round(candidate.getPBuy() * 100.0), formatMinutes(horizonMinutes))
+                ? String.format(FI, " · fills %d %% / %s", Math.round(candidate.getPBuy() * 100.0), formatMinutes(horizonMinutes))
                 : "";
-        detailLabel.setText(String.format(FI, "Riski %s · ROI %.1f %%%s%s",
-                riskText(candidate.getRiskLevel()), candidate.getRoiPercentage(), dip, fill));
-        detailLabel.setToolTipText("Ehdotus " + index + "/" + total + ", luottamus " + candidate.getConfidenceScore());
+        detailLabel.setText(String.format(FI, "Risk %s · ROI %.1f %%%s",
+                riskText(candidate.getRiskLevel()), candidate.getRoiPercentage(), fill));
+        detailLabel.setToolTipText("Suggestion " + index + "/" + total + ", confidence " + candidate.getConfidenceScore());
     }
 
     private static final Color MODIFY_COLOR = new Color(255, 190, 60);
@@ -616,7 +613,7 @@ public class FlippingPanel extends PluginPanel
         List<SessionStats.Holding> holdings = stats.getHoldings();
         if (holdings.isEmpty())
         {
-            JLabel none = new JLabel("Ei avoimia positioita");
+            JLabel none = new JLabel("No open positions");
             style(none, Font.PLAIN, 10, ColorScheme.LIGHT_GRAY_COLOR);
             none.setAlignmentX(LEFT_ALIGNMENT);
             holdingsBox.add(none);
@@ -719,13 +716,13 @@ public class FlippingPanel extends PluginPanel
     {
         if ("Low".equals(riskLevel))
         {
-            return "matala";
+            return "low";
         }
         if ("Medium".equals(riskLevel))
         {
-            return "kesk.";
+            return "med.";
         }
-        return "korkea";
+        return "high";
     }
 
     static String formatMinutes(int minutes)

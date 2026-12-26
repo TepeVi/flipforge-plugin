@@ -67,7 +67,7 @@ final class PriceChart extends JPanel
         }
         this.statsText = (lo == Long.MAX_VALUE || hi == 0L)
                 ? ""
-                : "6 h: alin " + compact(lo) + " · ylin " + compact(hi) + " · " + volume1h + " kauppaa/h";
+                : "6h: low " + compact(lo) + " · high " + compact(hi) + " · " + volume1h + " trades/h";
         repaint();
     }
 

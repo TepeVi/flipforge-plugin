@@ -2,7 +2,7 @@ package com.fliphelper;
 
 public enum FlipFilterMode
 {
-    ACTIVE("Aktiivinen");
+    ACTIVE("Active");
 
     private final String label;
 

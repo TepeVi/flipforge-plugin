@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import net.runelite.client.util.Filepath;
 import java.util.List;
 import org.junit.Test;
 
@@ -13,7 +13,7 @@ public class FlipLedgerTest
     @Test
     public void persistsHistorySlotsAndPositions() throws Exception
     {
-        Path f = Files.createTempFile("ledger", ".json");
+        Filepath f = Filepath.Unchecked.getRooted(Files.createTempDirectory("ledger")).joinSegment("ledger.json");
         FlipLedger a = new FlipLedger();
         a.load(f);
         a.addEntry(new FlipLedger.Entry(1000L, 1, "Air rune", 100, 5, 6, 90));
@@ -35,7 +35,7 @@ public class FlipLedgerTest
         List<FlipLedger.Position> p = b.getPositions();
         assertEquals(1, p.size());
         assertEquals(5000L, p.get(0).getTotalCost());
-        Files.delete(f);
+        f.getParent().deleteRecursively();
     }
 
     @Test
@@ -65,7 +65,7 @@ public class FlipLedgerTest
         l.recordLimitBuy(5, 100, t0 + 3 * h + 5 * h);
         assertEquals(100L, l.limitUsed(5, t0 + 3 * h + 5 * h + 1000));
 
-        Path f = Files.createTempFile("ledger", ".json");
+        Filepath f = Filepath.Unchecked.getRooted(Files.createTempDirectory("ledger")).joinSegment("ledger.json");
         FlipLedger a = new FlipLedger();
         a.load(f);
         long nowReal = System.currentTimeMillis();
@@ -74,14 +74,14 @@ public class FlipLedgerTest
         FlipLedger b = new FlipLedger();
         b.load(f);
         assertEquals(11000L, b.limitUsed(7, nowReal));
-        Files.delete(f);
+        f.getParent().deleteRecursively();
     }
 
     @Test
     public void missingFileGivesEmptyLedger() throws Exception
     {
         FlipLedger l = new FlipLedger();
-        l.load(Files.createTempDirectory("x").resolve("none.json"));
+        l.load(Filepath.Unchecked.getRooted(Files.createTempDirectory("x")).joinSegment("none.json"));
         assertEquals(0, l.size());
     }
 }

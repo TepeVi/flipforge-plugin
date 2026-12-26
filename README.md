@@ -16,12 +16,19 @@ Suggestions are calculated on the FlipForge server from public
 [OSRS Wiki real-time prices](https://prices.runescape.wiki/). The pricing engine is not part of this
 repository.
 
+## Getting started
+
+The server connection is **off by default**. To get suggestions, open the RuneLite settings, find
+FlipForge and enable **Use FlipForge server**. Then open the FlipForge side panel and visit the
+Grand Exchange.
+
 ## Data sent to the FlipForge server
 
-To calculate suggestions, the plugin sends the following to the FlipForge server:
+Nothing is sent until you enable **Use FlipForge server**. Once enabled, to calculate suggestions, the plugin sends the following to the FlipForge server:
 
-- your Grand Exchange offers (item, price, quantity, state), available coins and GE slots
-- your plugin settings (budget, risk level, pricing mode)
+- your Grand Exchange offers (item, price, quantity, state), available coins, GE slots and the items
+  you hold for flipping
+- your plugin settings (budget, risk level, minimum profit, how often you adjust offers)
 - a random, anonymous install ID created by the plugin (used to share suggestions fairly between users,
   for rate limiting and to back up your flip log)
 - your IP address (as with any internet request)
