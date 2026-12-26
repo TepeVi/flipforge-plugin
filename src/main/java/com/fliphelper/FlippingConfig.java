@@ -22,6 +22,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "budget",
+            hidden = true,
             name = "Budget (gp)",
             description = "Maximum capital to use for flipping. 0 = all coins in your inventory",
             position = 1
@@ -33,6 +34,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "minRoi",
+            hidden = true,
             name = "Minimum ROI (%)",
             description = "Minimum return after GE tax",
             position = 2
@@ -44,6 +46,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "maxResults",
+            hidden = true,
             name = "Number of suggestions",
             description = "How many of the best suggestions to fetch",
             position = 3
@@ -67,17 +70,6 @@ public interface FlippingConfig extends Config
     }
 
     @ConfigItem(
-            keyName = "geSlots",
-            name = "GE slots used",
-            description = "How many Grand Exchange slots you use (free-to-play 3, member 8)",
-            position = 5
-    )
-    default int geSlots()
-    {
-        return 8;
-    }
-
-    @ConfigItem(
             keyName = "useHistory",
             hidden = true,
             name = "Use price history",
@@ -91,6 +83,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "minFillPct",
+            hidden = true,
             name = "Fill probability (%)",
             description = "Limit the suggested quantity to what historically fills within your chosen time (How often do you adjust offers) with at least this probability, for both buying and selling. 0 = off",
             position = 8
@@ -103,6 +96,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "priceMarket",
+            hidden = true,
             name = "Prices",
             description = "Automatic: hardcore prices on hardcore worlds (separate exchange, no GE tax), otherwise main game prices. You can also choose manually.",
             position = 8
@@ -114,6 +108,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "showHighlights",
+            hidden = true,
             name = "Highlights",
             description = "Highlight items to sell in your inventory in green and show an on-screen notice of offers to modify or items to sell",
             position = 9
@@ -125,6 +120,7 @@ public interface FlippingConfig extends Config
 
     @ConfigItem(
             keyName = "maxMovePct",
+            hidden = true,
             name = "Modify suggestion threshold (%)",
             description = "Only suggest checking an offer once it can no longer fill at its price: the market is this many percent on the wrong side of your price (0 = small tolerance only)",
             position = 10

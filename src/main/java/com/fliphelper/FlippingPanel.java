@@ -57,6 +57,8 @@ public class FlippingPanel extends PluginPanel
 
         void onMinProfitChanged(long minProfit);
 
+        void onGeSlotsChanged(int slots);
+
         void onResetDefaults();
     }
 
@@ -64,6 +66,9 @@ public class FlippingPanel extends PluginPanel
     public static final int DEFAULT_HORIZON = 30;
     public static final RiskFilter DEFAULT_RISK = RiskFilter.HIGH;
     public static final long DEFAULT_MIN_PROFIT = 0L;
+    public static final int DEFAULT_GE_SLOTS = 8;
+    private final List<JButton> slotButtons = new ArrayList<>();
+    private int geSlots;
 
     private static final long[] MIN_PROFIT_VALUES = {0L, 10_000L, 50_000L, 100_000L, 200_000L, 500_000L};
     private static final String[] MIN_PROFIT_LABELS = {"Ei", "10k", "50k", "100k", "200k", "500k+"};
@@ -114,9 +119,10 @@ public class FlippingPanel extends PluginPanel
     private final Timer clockTimer;
 
     public FlippingPanel(Listener listener, int initialHorizonMinutes, RiskFilter initialRisk,
-                         long initialMinProfit)
+                         long initialMinProfit, int initialGeSlots)
     {
         this.minProfit = initialMinProfit;
+        this.geSlots = initialGeSlots;
         this.listener = listener;
         this.horizonMinutes = initialHorizonMinutes;
         this.risk = initialRisk != null ? initialRisk : RiskFilter.HIGH;
@@ -324,6 +330,31 @@ public class FlippingPanel extends PluginPanel
             profitRow.add(b);
         }
         box.add(profitRow);
+        box.add(gap(6));
+
+        JLabel slotsTitle = new JLabel("GE slots used");
+        style(slotsTitle, Font.PLAIN, 11, Color.WHITE);
+        box.add(slotsTitle);
+        box.add(gap(3));
+
+        JPanel slotsRow = new JPanel(new GridLayout(1, 8, 2, 0));
+        slotsRow.setBackground(ColorScheme.DARK_GRAY_COLOR);
+        slotsRow.setAlignmentX(LEFT_ALIGNMENT);
+        for (int i = 1; i <= 8; i++)
+        {
+            int value = i;
+            JButton b = segment(String.valueOf(i));
+            b.setToolTipText("FlipForge uses " + value + " GE slot" + (value == 1 ? "" : "s")
+                    + " (free-to-play worlds have at most 3)");
+            b.addActionListener(e -> {
+                geSlots = value;
+                styleSegments();
+                listener.onGeSlotsChanged(value);
+            });
+            slotButtons.add(b);
+            slotsRow.add(b);
+        }
+        box.add(slotsRow);
         box.add(gap(4));
 
         JButton defaults = linkButton("Reset to defaults");
@@ -339,6 +370,7 @@ public class FlippingPanel extends PluginPanel
             horizonMinutes = DEFAULT_HORIZON;
             risk = DEFAULT_RISK;
             minProfit = DEFAULT_MIN_PROFIT;
+            geSlots = DEFAULT_GE_SLOTS;
             styleSegments();
             listener.onResetDefaults();
         });
@@ -653,6 +685,10 @@ public class FlippingPanel extends PluginPanel
         for (int i = 0; i < horizonButtons.size(); i++)
         {
             paintSegment(horizonButtons.get(i), HORIZON_MINUTES[i] == horizonMinutes, ORANGE);
+        }
+        for (int i = 0; i < slotButtons.size(); i++)
+        {
+            paintSegment(slotButtons.get(i), i + 1 == geSlots, ORANGE);
         }
         for (int i = 0; i < profitButtons.size(); i++)
         {

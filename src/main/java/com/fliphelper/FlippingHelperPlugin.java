@@ -86,7 +86,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
 {
     private static final String CONFIG_GROUP = "flippinghelper";
     /** Oletusasetukset-napin nollaamat asetukset (ei serverUrl eikä asennustunnistetta). */
-    private static final String[] RESETTABLE_KEYS = {"budget", "minRoi", "maxResults", "filterMode", "geSlots",
+    private static final String[] RESETTABLE_KEYS = {"budget", "minRoi", "maxResults", "filterMode",
             "useHistory", "minFillPct", "priceMarket", "showHighlights", "maxMovePct"};
     /** Ostotarjous, joka on asetettaessa vähintään tämän verran (1 %) markkinan low-hintaa alempana, on "notkahdustarjous". */
     private static final double DIP_OFFER_MIN_GAP = 0.01;
@@ -230,6 +230,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private volatile int horizonMinutes = 120;
     private volatile RiskFilter maxRisk = RiskFilter.HIGH;
     private volatile long minProfit = 0L;
+    private volatile int geSlots = FlippingPanel.DEFAULT_GE_SLOTS;
     private volatile long sessionStartMillis = System.currentTimeMillis();
     private int statsTickCounter = 0;
     private volatile Set<Integer> heldItemIds = Set.of();
@@ -415,6 +416,14 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             }
 
             @Override
+            public void onGeSlotsChanged(int slots)
+            {
+                geSlots = slots;
+                configManager.setConfiguration(CONFIG_GROUP, "geSlots", slots);
+                refreshPricesAsync();
+            }
+
+            @Override
             public void onResetDefaults()
             {
                 // Kaikki asetukset oletuksiin; asennustunniste ja palvelimen osoite (serverUrl) säilyvät.
@@ -425,6 +434,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 horizonMinutes = FlippingPanel.DEFAULT_HORIZON;
                 maxRisk = FlippingPanel.DEFAULT_RISK;
                 minProfit = FlippingPanel.DEFAULT_MIN_PROFIT;
+                geSlots = FlippingPanel.DEFAULT_GE_SLOTS;
+                configManager.setConfiguration(CONFIG_GROUP, "geSlots", geSlots);
                 configManager.setConfiguration(CONFIG_GROUP, "horizonMinutes", horizonMinutes);
                 configManager.setConfiguration(CONFIG_GROUP, "maxRisk", maxRisk.name());
                 configManager.setConfiguration(CONFIG_GROUP, "minProfit", minProfit);
@@ -445,7 +456,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 clientThread.invokeLater(FlippingHelperPlugin.this::resetSession);
             }
-        }, horizonMinutes, maxRisk, minProfit);
+        }, horizonMinutes, maxRisk, minProfit, geSlots);
 
         BufferedImage icon = loadPluginIcon();
         navButton = NavigationButton.builder()
@@ -1431,6 +1442,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         maxRisk = RiskFilter.parseOrDefault(configManager.getConfiguration(CONFIG_GROUP, "maxRisk"), RiskFilter.HIGH);
         Long savedMinProfit = configManager.getConfiguration(CONFIG_GROUP, "minProfit", Long.class);
         minProfit = savedMinProfit != null && savedMinProfit > 0L ? savedMinProfit : 0L;
+        Integer savedSlots = configManager.getConfiguration(CONFIG_GROUP, "geSlots", Integer.class);
+        geSlots = savedSlots != null && savedSlots >= 1 && savedSlots <= 8 ? savedSlots : FlippingPanel.DEFAULT_GE_SLOTS;
     }
 
     /** Valitsee aktiivisen ehdotuksen: säilyttää nykyisen, jos se on yhä käyttökelpoinen, muuten ensimmäinen. */
@@ -1911,7 +1924,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
 
     private int getGeSlotCount()
     {
-        return Math.max(1, Math.min(8, config.geSlots()));
+        return Math.max(1, Math.min(f2pWorld ? 3 : 8, geSlots)); // ilmaismaailmassa enintään 3 GE-slottia
     }
 
     private int getFreeSlots()
@@ -3671,6 +3684,11 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             configManager.setConfiguration(CONFIG_GROUP, "clientId", id);
         }
         clientId = id;
+        // Piilotetut asetukset ovat aina oletusarvoissa (vanhat tallennetut arvot pois).
+        for (String k : RESETTABLE_KEYS)
+        {
+            configManager.unsetConfiguration(CONFIG_GROUP, k);
+        }
         for (String old : new String[]{"apiKey", "keyOkUntil", "keyOkHash", "pricingMode"})
         {
             configManager.unsetConfiguration(CONFIG_GROUP, old);
