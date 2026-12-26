@@ -18,7 +18,7 @@ import okhttp3.ResponseBody;
 
 /**
  * FlipForge-palvelimen asiakas: avaimen tarkistus ja ehdotusten haku.
- * Blokkaava: kutsu vain taustasäikeestä. Osoite ja avain tulevat asetuksista.
+ * Blokkaava: kutsu vain taustasäikeestä. Osoite tulee asetuksista, anonyymi asennustunniste otsakkeessa X-Client-Id.
  */
 final class RemoteClient
 {
@@ -48,18 +48,6 @@ final class RemoteClient
         }
     }
 
-    /** Hahmon nimi otsakkeeseen (URL-koodattuna, jotta välilyönnit ja erikoismerkit kulkevat turvallisesti). */
-    private static String encodePlayer(String player)
-    {
-        try
-        {
-            return java.net.URLEncoder.encode(player == null ? "" : player.trim(), "UTF-8").replace("+", "%20");
-        }
-        catch (java.io.UnsupportedEncodingException ex)
-        {
-            return "";
-        }
-    }
 
     /** Palvelimen virheviesti (JSON-kenttä "message"), tai tyhjä. */
     private static String errorMessage(Response response)
@@ -83,31 +71,30 @@ final class RemoteClient
         return null;
     }
 
-    /** Tarkistaa avaimen ja hahmon palvelimelta. Blokkaava: vain taustasäikeestä. */
-    KeyResult verify(String baseUrl, String apiKey, String player)
+    /** Yhteystesti palvelimeen. Blokkaava: vain taustasäikeestä. */
+    KeyResult verify(String baseUrl, String clientId)
     {
         String history = historyUrl(baseUrl);
-        if (history == null || apiKey == null || apiKey.isBlank())
+        if (history == null || clientId == null || clientId.isBlank())
         {
-            return new KeyResult(KeyCheck.INVALID, "Avain puuttuu. Syötä avain ja paina Hyväksy avain.");
+            return new KeyResult(KeyCheck.INVALID, "Palvelimen osoite tai asennustunniste puuttuu.");
         }
         String url = history.substring(0, history.length() - "/v1/history".length()) + "/v1/verify";
         Request request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
-                .header("X-API-Key", apiKey.trim())
-                .header("X-Player", encodePlayer(player))
+                .header("X-Client-Id", clientId.trim())
                 .build();
         try (Response response = http.newCall(request).execute())
         {
             int code = response.code();
             if (code == 200)
             {
-                return new KeyResult(KeyCheck.OK, "Avain hyväksytty.");
+                return new KeyResult(KeyCheck.OK, "Yhdistetty FlipForge-palvelimeen.");
             }
             if (code == 400 || code == 401 || code == 403)
             {
                 String msg = errorMessage(response);
-                return new KeyResult(KeyCheck.INVALID, msg != null ? msg : "Avain ei kelpaa.");
+                return new KeyResult(KeyCheck.INVALID, msg != null ? msg : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.");
             }
             return new KeyResult(KeyCheck.UNREACHABLE, null);
         }
@@ -156,18 +143,17 @@ final class RemoteClient
     }
 
     /** Pyytää ehdotukset palvelimelta (hinnoittelu tehdään siellä). Blokkaava: vain taustasäikeestä. */
-    SuggestResult suggest(String baseUrl, String apiKey, String player, JsonObject requestBody) throws IOException
+    SuggestResult suggest(String baseUrl, String clientId, JsonObject requestBody) throws IOException
     {
         String history = historyUrl(baseUrl);
-        if (history == null || apiKey == null || apiKey.isBlank())
+        if (history == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Avain puuttuu.");
+            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
         }
         String url = history.substring(0, history.length() - "/v1/history".length()) + "/v1/suggest";
         Request request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
-                .header("X-API-Key", apiKey.trim())
-                .header("X-Player", encodePlayer(player))
+                .header("X-Client-Id", clientId.trim())
                 .post(RequestBody.create(MediaType.parse("application/json; charset=utf-8"), requestBody.toString()))
                 .build();
         try (Response response = http.newCall(request).execute())
@@ -236,18 +222,17 @@ final class RemoteClient
         return history.substring(0, history.length() - "/v1/history".length()) + path;
     }
 
-    /** Hakee JSON-vastauksen palvelimelta (GET, avain + hahmo otsakkeissa). Virhekoodit ServerExceptionina. */
-    private JsonObject getJson(String baseUrl, String apiKey, String player, String path) throws IOException
+    /** Hakee JSON-vastauksen palvelimelta (GET, asennustunniste otsakkeessa). Virhekoodit ServerExceptionina. */
+    private JsonObject getJson(String baseUrl, String clientId, String path) throws IOException
     {
         String url = endpoint(baseUrl, path);
-        if (url == null || apiKey == null || apiKey.isBlank())
+        if (url == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Avain puuttuu.");
+            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
         }
         Request request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
-                .header("X-API-Key", apiKey.trim())
-                .header("X-Player", encodePlayer(player))
+                .header("X-Client-Id", clientId.trim())
                 .build();
         try (Response response = http.newCall(request).execute())
         {
@@ -272,9 +257,9 @@ final class RemoteClient
      * Markkinakuva palvelimelta (ei Wikiä suoraan). Rivi: [nimi, buy(wikin high), sell(wikin low), buyTime, sellTime,
      * high1h, low1h, volume1h, limit]. Blokkaava: vain taustasäikeestä.
      */
-    Map<Integer, ItemMarketData> fetchMarket(String baseUrl, String apiKey, String player, String game) throws IOException
+    Map<Integer, ItemMarketData> fetchMarket(String baseUrl, String clientId, String game) throws IOException
     {
-        JsonObject root = getJson(baseUrl, apiKey, player, "/v1/market" + gameQuery("?", game));
+        JsonObject root = getJson(baseUrl, clientId, "/v1/market" + gameQuery("?", game));
         if (!root.has("items") || !root.get("items").isJsonObject())
         {
             throw new IOException("virheellinen vastaus");
@@ -318,9 +303,9 @@ final class RemoteClient
     static final String GAME_HARDCORE = "osrs-hc";
 
     /** Itemin 5 min historia palvelimelta (palvelin hakee Wikistä välimuistilla). Blokkaava: vain taustasäikeestä. */
-    List<PricePoint> fetchSeries(String baseUrl, String apiKey, String player, int itemId, String game) throws IOException
+    List<PricePoint> fetchSeries(String baseUrl, String clientId, int itemId, String game) throws IOException
     {
-        JsonObject root = getJson(baseUrl, apiKey, player, "/v1/series?id=" + itemId + gameQuery("&", game));
+        JsonObject root = getJson(baseUrl, clientId, "/v1/series?id=" + itemId + gameQuery("&", game));
         List<PricePoint> out = new ArrayList<>();
         try
         {
@@ -350,9 +335,9 @@ final class RemoteClient
     }
 
     /** Hakee tallennetun kirjanpidon palvelimelta. Blokkaava: vain taustasäikeestä. */
-    LedgerSnapshot fetchLedger(String baseUrl, String apiKey, String player) throws IOException
+    LedgerSnapshot fetchLedger(String baseUrl, String clientId) throws IOException
     {
-        JsonObject root = getJson(baseUrl, apiKey, player, "/v1/ledger");
+        JsonObject root = getJson(baseUrl, clientId, "/v1/ledger");
         long updated = root.has("updated") ? root.get("updated").getAsLong() : 0L;
         JsonObject ledger = root.has("ledger") && root.get("ledger").isJsonObject() ? root.getAsJsonObject("ledger") : null;
         return new LedgerSnapshot(updated, ledger);
@@ -362,20 +347,19 @@ final class RemoteClient
      * Tallentaa kirjanpidon palvelimelle. baseUpdated = viimeisin tunnettu palvelimen versio; jos palvelimella on
      * uudempi, vastaus on ServerException(409). Palauttaa uuden palvelinversion.
      */
-    long pushLedger(String baseUrl, String apiKey, String player, long baseUpdated, JsonObject ledger) throws IOException
+    long pushLedger(String baseUrl, String clientId, long baseUpdated, JsonObject ledger) throws IOException
     {
         String url = endpoint(baseUrl, "/v1/ledger");
-        if (url == null || apiKey == null || apiKey.isBlank())
+        if (url == null || clientId == null || clientId.isBlank())
         {
-            throw new ServerException(401, "Avain puuttuu.");
+            throw new ServerException(401, "Palvelimen osoite tai asennustunniste puuttuu.");
         }
         JsonObject body = new JsonObject();
         body.addProperty("baseUpdated", baseUpdated);
         body.add("ledger", ledger);
         Request request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
-                .header("X-API-Key", apiKey.trim())
-                .header("X-Player", encodePlayer(player))
+                .header("X-Client-Id", clientId.trim())
                 .post(RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body.toString()))
                 .build();
         try (Response response = http.newCall(request).execute())

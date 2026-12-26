@@ -22,8 +22,11 @@ To calculate suggestions, the plugin sends the following to the FlipForge server
 
 - your Grand Exchange offers (item, price, quantity, state), available coins and GE slots
 - your plugin settings (budget, risk level, pricing mode)
-- your character name (used to bind your key to one character)
+- a random, anonymous install ID created by the plugin (used to share suggestions fairly between users,
+  for rate limiting and to back up your flip log)
 - your IP address (as with any internet request)
+
+Your character name is **not** sent. No account, key or sign-up is needed.
 
 No passwords or account credentials are collected.
 

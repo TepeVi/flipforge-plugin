@@ -132,17 +132,4 @@ public interface FlippingConfig extends Config
     {
         return "https://api.flipforge.fyi";
     }
-
-    @ConfigItem(
-            keyName = "apiKey",
-            name = "Palvelimen avain",
-            description = "Palvelimen ylläpitäjältä saatu avain (ff_...)",
-            position = 14,
-            secret = true,
-            hidden = true
-    )
-    default String apiKey()
-    {
-        return "";
-    }
 }

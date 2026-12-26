@@ -84,7 +84,7 @@ import net.runelite.client.util.ImageUtil;
 public class FlippingHelperPlugin extends Plugin implements KeyListener
 {
     private static final String CONFIG_GROUP = "flippinghelper";
-    /** Oletusasetukset-napin nollaamat asetukset (ei apiKey eikä serverUrl). */
+    /** Oletusasetukset-napin nollaamat asetukset (ei serverUrl eikä asennustunnistetta). */
     private static final String[] RESETTABLE_KEYS = {"budget", "minRoi", "maxResults", "filterMode", "geSlots",
             "useHistory", "minFillPct", "priceMarket", "showHighlights", "maxMovePct"};
     /** Ostotarjous, joka on asetettaessa vähintään tämän verran (1 %) markkinan low-hintaa alempana, on "notkahdustarjous". */
@@ -177,7 +177,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private volatile String playerName = null;
     private volatile long lastKeyCheckMs = 0L;
     private static final long KEY_RECHECK_MS = 10L * 60 * 1000;
-    private static final long KEY_GRACE_MS = 24L * 60 * 60 * 1000;
+    private volatile String clientId = "";
 
     @Inject
     private FlipSuggestionOverlay overlay;
@@ -352,6 +352,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     @Override
     protected void startUp()
     {
+        ensureClientId();
         loadLedger();
         loadSavedPreferences();
         sessionStartMillis = System.currentTimeMillis();
@@ -414,13 +415,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             }
 
             @Override
-            public void onKeySubmitted(String key)
-            {
-                configManager.setConfiguration(CONFIG_GROUP, "apiKey", key == null ? "" : key);
-                verifyKeyAsync();
-            }
-
-            @Override
             public void onMinProfitChanged(long value)
             {
                 minProfit = value;
@@ -431,7 +425,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             @Override
             public void onResetDefaults()
             {
-                // Kaikki asetukset oletuksiin; avain (apiKey) ja palvelimen osoite (serverUrl) säilyvät.
+                // Kaikki asetukset oletuksiin; asennustunniste ja palvelimen osoite (serverUrl) säilyvät.
                 for (String k : RESETTABLE_KEYS)
                 {
                     configManager.unsetConfiguration(CONFIG_GROUP, k);
@@ -1543,7 +1537,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                         : null;
                 if (pts == null)
                 {
-                    pts = remoteClient().fetchSeries(config.serverUrl(), config.apiKey(), playerName, itemId, activeGame);
+                    pts = remoteClient().fetchSeries(config.serverUrl(), clientId, itemId, activeGame);
                     chartCache.put(itemId, new Object[]{System.currentTimeMillis(), pts});
                 }
                 if (chartItemId != itemId)
@@ -1677,8 +1671,8 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             lastLedgerSyncMs = System.currentTimeMillis();
             RemoteClient rc = remoteClient();
             String url = config.serverUrl();
-            String key = config.apiKey();
-            RemoteClient.LedgerSnapshot snap = rc.fetchLedger(url, key, playerName);
+            String key = clientId;
+            RemoteClient.LedgerSnapshot snap = rc.fetchLedger(url, key);
             if (snap.ledger != null && (initial || snap.updated > ledgerRemoteUpdated))
             {
                 boolean adopt = initial && snap.updated > ledger.getUpdated();
@@ -1701,7 +1695,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             long localUpdated = ledger.getUpdated();
             if (initial || localUpdated > ledgerPushedLocalUpdated)
             {
-                ledgerRemoteUpdated = rc.pushLedger(url, key, playerName, ledgerRemoteUpdated, ledger.toJson());
+                ledgerRemoteUpdated = rc.pushLedger(url, key, ledgerRemoteUpdated, ledger.toJson());
                 ledgerPushedLocalUpdated = localUpdated;
             }
         }
@@ -3390,8 +3384,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         String currentName = localPlayer != null ? localPlayer.getName() : null;
         if (currentName != null && !currentName.equals(playerName))
         {
-            playerName = currentName; // uusi hahmo (kirjautuminen tai tilin vaihto): tarkista avain uudelleen
-            verifyKeyAsync();
+            playerName = currentName; // uusi hahmo (kirjautuminen tai tilin vaihto)
         }
         cachedRemainingLimit = extractGeRemainingLimit();
         getInventoryCoins();
@@ -3622,25 +3615,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         return sorted.get((int) Math.rint(clamped * (sorted.size() - 1)));
     }
 
-    private static String keyFingerprint(String key)
-    {
-        try
-        {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 8; i++)
-            {
-                sb.append(String.format("%02x", d[i]));
-            }
-            return sb.toString();
-        }
-        catch (java.security.NoSuchAlgorithmException ex)
-        {
-            return "";
-        }
-    }
-
     private RemoteClient remoteClient()
     {
         if (remoteClient == null)
@@ -3659,60 +3633,40 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         });
     }
 
-    /** Tarkistaa avaimen (blokkaava) ja päivittää tilan. Vain taustasäikeestä. */
+    /** Yhteystesti palvelimeen (blokkaava) ja tilan päivitys. Vain taustasäikeestä. Palvelimen ollessa
+     * tavoittamattomissa käyttö sallitaan (haut kertovat virheen itse); vain palvelimen hylkäys lukitsee. */
     private void checkKeyNow()
     {
-        final String key = config.apiKey() == null ? "" : config.apiKey().trim();
-        final String url = config.serverUrl();
-        final String player = playerName;
         lastKeyCheckMs = System.currentTimeMillis();
-        boolean ok;
-        String message;
-        if (key.isEmpty())
-        {
-            ok = false;
-            message = "Avain puuttuu. Syötä avain ja paina Hyväksy avain.";
-        }
-        else if (player == null)
-        {
-            ok = false;
-            message = "Kirjaudu peliin, niin avain tarkistetaan.";
-        }
-        else
-        {
-            RemoteClient.KeyResult result = remoteClient().verify(url, key, player);
-            if (result.status == RemoteClient.KeyCheck.OK)
-            {
-                ok = true;
-                message = result.message;
-                configManager.setConfiguration(CONFIG_GROUP, "keyOkUntil", System.currentTimeMillis() + KEY_GRACE_MS);
-                configManager.setConfiguration(CONFIG_GROUP, "keyOkHash", keyFingerprint(key + "|" + player.toLowerCase(Locale.ROOT)));
-            }
-            else if (result.status == RemoteClient.KeyCheck.INVALID)
-            {
-                ok = false;
-                message = result.message;
-            }
-            else
-            {
-                // Palvelin ei vastaa: sallitaan käyttö, jos sama avain ja hahmo on hyväksytty viimeisen 24 h aikana.
-                Long until = configManager.getConfiguration(CONFIG_GROUP, "keyOkUntil", Long.class);
-                String hash = configManager.getConfiguration(CONFIG_GROUP, "keyOkHash");
-                ok = until != null && until > System.currentTimeMillis()
-                        && keyFingerprint(key + "|" + player.toLowerCase(Locale.ROOT)).equals(hash);
-                message = ok ? "Palvelin ei vastaa, käytetään aiemmin hyväksyttyä avainta."
-                        : "Palvelin ei vastaa, eikä avainta ole vielä hyväksytty.";
-            }
-        }
+        RemoteClient.KeyResult result = remoteClient().verify(config.serverUrl(), clientId);
+        boolean ok = result.status != RemoteClient.KeyCheck.INVALID;
+        String message = result.status == RemoteClient.KeyCheck.UNREACHABLE
+                ? "Palvelin ei vastaa, yritetään uudelleen." : result.message;
         keyValid = ok;
         FlippingPanel p = panel;
         if (p != null)
         {
-            p.setKeyStatus(message, ok);
+            p.setKeyStatus(message, result.status == RemoteClient.KeyCheck.OK);
         }
     }
 
-    /** Tyhjentää kaikki ehdotukset ja vihjeet, kun avain ei ole voimassa. */
+    /** Luo asennukselle satunnaisen, anonyymin tunnisteen (ei hahmon nimeä) ja poistaa vanhat avainasetukset. */
+    private void ensureClientId()
+    {
+        String id = configManager.getConfiguration(CONFIG_GROUP, "clientId");
+        if (id == null || !id.matches("[0-9a-f]{32}"))
+        {
+            id = java.util.UUID.randomUUID().toString().replace("-", "");
+            configManager.setConfiguration(CONFIG_GROUP, "clientId", id);
+        }
+        clientId = id;
+        for (String old : new String[]{"apiKey", "keyOkUntil", "keyOkHash"})
+        {
+            configManager.unsetConfiguration(CONFIG_GROUP, old);
+        }
+    }
+
+    /** Tyhjentää kaikki ehdotukset ja vihjeet, kun palvelin hylkää yhteyden. */
     private void lockEverything()
     {
         latestCandidates = List.of();
@@ -3723,7 +3677,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         sellHighlightIds = Set.of();
         inputHint = null;
         pushSuggestion(List.of());
-        pushStatus("Lukittu: syötä avain ja paina Hyväksy avain.");
+        pushStatus("Ei yhteyttä FlipForge-palvelimeen.");
     }
 
     /** Hakee omistetuille esineille 3 h historian ja laskee myyntitavoitteen. Blokkaava: vain taustasäikeestä. */
@@ -3754,7 +3708,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             historyFetchedAt.put(itemId, now);
             try
             {
-                List<PricePoint> pts = remoteClient().fetchSeries(config.serverUrl(), config.apiKey(), playerName, itemId, activeGame);
+                List<PricePoint> pts = remoteClient().fetchSeries(config.serverUrl(), clientId, itemId, activeGame);
                 ItemMarketData md = latestMarketData.get(itemId);
                 if (md != null && md.getVolume1h() < SELL_24H_MAX_VOLUME)
                 {
@@ -3823,14 +3777,14 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             {
                 if (System.currentTimeMillis() - lastKeyCheckMs > KEY_RECHECK_MS)
                 {
-                    checkKeyNow(); // avain voi olla peruttu palvelimella
+                    checkKeyNow(); // yhteyden tarkistus
                     if (!keyValid)
                     {
                         lockEverything();
                         return;
                     }
                 }
-                Map<Integer, ItemMarketData> marketData = remoteClient().fetchMarket(config.serverUrl(), config.apiKey(), playerName, activeGame);
+                Map<Integer, ItemMarketData> marketData = remoteClient().fetchMarket(config.serverUrl(), clientId, activeGame);
                 this.latestMarketData = marketData;
                 updateHistorySellTargets();
                 maybeSyncLedger();
@@ -3860,7 +3814,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 RemoteClient.SuggestResult remote;
                 try
                 {
-                    remote = remoteClient().suggest(config.serverUrl(), config.apiKey(), playerName, req);
+                    remote = remoteClient().suggest(config.serverUrl(), clientId, req);
                 }
                 catch (RemoteClient.ServerException ex)
                 {
@@ -3870,7 +3824,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                         FlippingPanel kp = panel;
                         if (kp != null)
                         {
-                            kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Avain ei kelpaa.", false);
+                            kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.", false);
                         }
                         lockEverything();
                     }
@@ -3921,7 +3875,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                     FlippingPanel kp = panel;
                     if (kp != null)
                     {
-                        kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Avain ei kelpaa.", false);
+                        kp.setKeyStatus(ex.serverMessage != null ? ex.serverMessage : "Palvelin hylkäsi yhteyden. Päivitä FlipForge.", false);
                     }
                     lockEverything();
                 }

@@ -23,7 +23,6 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import net.runelite.client.ui.ColorScheme;
@@ -57,8 +56,6 @@ public class FlippingPanel extends PluginPanel
         void onResetSession();
 
         void onClearHistory();
-
-        void onKeySubmitted(String key);
 
         void onMinProfitChanged(long minProfit);
 
@@ -168,7 +165,6 @@ public class FlippingPanel extends PluginPanel
 
     // ---------------------------------------------------------------- rakenne
 
-    private final JPasswordField keyField = new JPasswordField();
     private final JLabel keyStatusLabel = new JLabel(" ");
 
     private JPanel buildKeyBox()
@@ -177,37 +173,13 @@ public class FlippingPanel extends PluginPanel
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
         box.setBackground(ColorScheme.DARK_GRAY_COLOR);
         box.setAlignmentX(LEFT_ALIGNMENT);
-
-        JLabel title = new JLabel("Avain");
-        style(title, Font.PLAIN, 11, Color.WHITE);
-        box.add(title);
-        box.add(gap(3));
-
-        keyField.setAlignmentX(LEFT_ALIGNMENT);
-        keyField.setToolTipText("Palvelimen ylläpitäjältä saatu avain (ff_...)");
-        box.add(keyField);
-        box.add(gap(3));
-
-        JButton accept = new JButton("Hyväksy avain");
-        accept.setAlignmentX(LEFT_ALIGNMENT);
-        accept.setFocusable(false);
-        Runnable submit = () -> {
-            String typed = new String(keyField.getPassword()).trim();
-            keyField.setText("");
-            listener.onKeySubmitted(typed);
-        };
-        accept.addActionListener(e -> submit.run());
-        keyField.addActionListener(e -> submit.run());
-        box.add(accept);
-        box.add(gap(3));
-
         style(keyStatusLabel, Font.PLAIN, 11, Color.LIGHT_GRAY);
-        keyStatusLabel.setText("Tarkistetaan avainta...");
+        keyStatusLabel.setText("Yhdistetään palvelimeen...");
         box.add(keyStatusLabel);
         return box;
     }
 
-    /** Näyttää avaimen tilan (kelvollinen / virheellinen / puuttuu). Kutsu mistä tahansa säikeestä. */
+    /** Näyttää yhteyden tilan palvelimeen. Kutsu mistä tahansa säikeestä. */
     public void setKeyStatus(String text, boolean ok)
     {
         javax.swing.SwingUtilities.invokeLater(() -> {
@@ -388,10 +360,10 @@ public class FlippingPanel extends PluginPanel
         box.add(gap(4));
 
         JButton defaults = linkButton("Oletusasetukset");
-        defaults.setToolTipText("Palauttaa kaikki asetukset oletuksiin (avain säilyy)");
+        defaults.setToolTipText("Palauttaa kaikki asetukset oletuksiin ");
         defaults.addActionListener(e -> {
             int ok = javax.swing.JOptionPane.showConfirmDialog(this,
-                    "Palautetaanko kaikki FlipForgen asetukset oletuksiin? Avain säilyy.",
+                    "Palautetaanko kaikki FlipForgen asetukset oletuksiin?",
                     "FlipForge", javax.swing.JOptionPane.OK_CANCEL_OPTION);
             if (ok != javax.swing.JOptionPane.OK_OPTION)
             {
