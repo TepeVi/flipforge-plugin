@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import java.util.Locale;
 

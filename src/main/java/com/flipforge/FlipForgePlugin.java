@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -54,7 +54,6 @@ import net.runelite.api.events.GrandExchangeSearched;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.VarClientIntChanged;
-import net.runelite.api.events.VarClientStrChanged;
 import net.runelite.api.widgets.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
@@ -82,9 +81,11 @@ import net.runelite.client.util.ImageUtil;
         description = "Predictive Grand Exchange flipping helper with overlay, click-to-fill and E/Enter hotkey support",
         tags = {"ge", "grand exchange", "flipping", "market", "osrs"}
 )
-public class FlippingHelperPlugin extends Plugin implements KeyListener
+public class FlipForgePlugin extends Plugin implements KeyListener
 {
-    private static final String CONFIG_GROUP = "flippinghelper";
+    static final String CONFIG_GROUP = "flipforge";
+    /** Vanha asetusryhmä: arvot siirretään uuteen ryhmään käynnistyksessä (ei nollaa käyttäjien asetuksia). */
+    private static final String LEGACY_CONFIG_GROUP = "flippinghelper";
     /** Oletusasetukset-napin nollaamat asetukset (ei serverUrl eikä asennustunnistetta). */
     private static final String[] RESETTABLE_KEYS = {"budget", "minRoi", "maxResults", "filterMode",
             "useHistory", "minFillPct", "priceMarket", "showHighlights", "maxMovePct"};
@@ -167,7 +168,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private ScheduledExecutorService executorService;
 
     @Inject
-    private FlippingConfig config;
+    private FlipForgeConfig config;
 
     @Inject
     private okhttp3.OkHttpClient okHttpClient;
@@ -287,8 +288,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     /** Tarjousruudun tilarivi: mitä FlipForge näkee (näkyy ruudun yläreunassa). */
     private volatile String setupStatusText = null;
     private volatile Rectangle setupStatusAnchor = null;
-    private int searchEmptyTicks = 0;
-    private boolean searchFellBack = false;
     /** Inventaarion esineet (normalisoidut id:t), jotka pitäisi laittaa myyntiin: ostettu, ei vielä myyntitarjousta. */
     private volatile Set<Integer> sellHighlightIds = Set.of();
     private Overlay inventoryOverlay;
@@ -366,14 +365,15 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     private volatile String lastModifyKey;
 
     @Provides
-    FlippingConfig provideConfig(ConfigManager configManager)
+    FlipForgeConfig provideConfig(ConfigManager configManager)
     {
-        return configManager.getConfig(FlippingConfig.class);
+        return configManager.getConfig(FlipForgeConfig.class);
     }
 
     @Override
     protected void startUp()
     {
+        migrateConfigGroup();
         ensureClientId();
         loadLedger();
         loadSavedPreferences();
@@ -389,27 +389,27 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             @Override
             public void onNext()
             {
-                clientThread.invokeLater(FlippingHelperPlugin.this::cycleToNextCandidate);
+                clientThread.invokeLater(FlipForgePlugin.this::cycleToNextCandidate);
             }
 
             @Override
             public void onBlock()
             {
-                clientThread.invokeLater(FlippingHelperPlugin.this::blockActiveCandidate);
+                clientThread.invokeLater(FlipForgePlugin.this::blockActiveCandidate);
             }
 
             @Override
             public void onResetBlocked()
             {
                 blockedItemIds.clear();
-                clientThread.invokeLater(FlippingHelperPlugin.this::reselectCandidate);
+                clientThread.invokeLater(FlipForgePlugin.this::reselectCandidate);
             }
 
             @Override
             public void onPausedChanged(boolean value)
             {
                 paused = value;
-                clientThread.invokeLater(FlippingHelperPlugin.this::reselectCandidate);
+                clientThread.invokeLater(FlipForgePlugin.this::reselectCandidate);
             }
 
             @Override
@@ -460,7 +460,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 configManager.setConfiguration(CONFIG_GROUP, "horizonMinutes", horizonMinutes);
                 configManager.setConfiguration(CONFIG_GROUP, "maxRisk", maxRisk.name());
                 configManager.setConfiguration(CONFIG_GROUP, "minProfit", minProfit);
-                clientThread.invokeLater(FlippingHelperPlugin.this::updateActiveGame);
+                clientThread.invokeLater(FlipForgePlugin.this::updateActiveGame);
                 refreshPricesAsync();
             }
 
@@ -475,7 +475,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
             @Override
             public void onResetSession()
             {
-                clientThread.invokeLater(FlippingHelperPlugin.this::resetSession);
+                clientThread.invokeLater(FlipForgePlugin.this::resetSession);
             }
         }, horizonMinutes, maxRisk, minProfit, geSlots);
 
@@ -964,8 +964,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             searchEnterBlocked = false;
             searchTargetId = -1;
-            searchEmptyTicks = 0;
-            searchFellBack = false;
             return;
         }
         if (++searchGuardTicks % 5 != 0)
@@ -974,25 +972,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         }
         FlipCandidate top = getTopCandidate();
         List<Widget> results = searchResultIcons();
-        // Jos koko nimellä (sulkeineen) ei löydy mitään ~1 s sisällä, kokeillaan perusnimeä ilman sulkeita.
-        String typed = client.getVarcStrValue(VarClientStr.INPUT_TEXT);
-        if (top != null && results.isEmpty() && typed != null && !typed.isBlank() && !searchFellBack)
-        {
-            if (++searchEmptyTicks >= 10)
-            {
-                String plain = cleanSearchName(top);
-                if (!plain.isBlank() && !plain.equals(typed))
-                {
-                    client.setVarcStrValue(VarClientStr.INPUT_TEXT, plain);
-                }
-                searchFellBack = true;
-                searchEmptyTicks = 0;
-            }
-        }
-        else
-        {
-            searchEmptyTicks = 0;
-        }
         if (top == null || results.isEmpty())
         {
             searchEnterBlocked = false;
@@ -1056,32 +1035,6 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         }
         String name = candidate.getName();
         return name == null ? "" : name.trim();
-    }
-
-    private String cleanSearchName(FlipCandidate candidate)
-    {
-        if (candidate == null)
-        {
-            return "";
-        }
-        if (client != null && client.isClientThread() && candidate.getItemId() > 0)
-        {
-            ItemComposition comp = client.getItemDefinition(candidate.getItemId());
-            if (comp != null && comp.getName() != null && !comp.getName().isBlank())
-            {
-                String raw = comp.getName().trim();
-                if (!raw.equalsIgnoreCase("null"))
-                {
-                    return raw.replaceAll("\\s*\\([^)]*\\)", "").trim();
-                }
-            }
-        }
-        String name = candidate.getName();
-        if (name == null)
-        {
-            return "";
-        }
-        return name.replaceAll("\\s*\\([^)]*\\)", "").trim();
     }
 
     private String normalizeLooseName(String name)
@@ -2344,7 +2297,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         }
         for (StackTraceElement e : st)
         {
-            if (e.getClassName().startsWith("com.fliphelper"))
+            if (e.getClassName().startsWith("com.flipforge"))
             {
                 sb.append(" < ").append(e.getMethodName()).append(':').append(e.getLineNumber());
                 break;
@@ -3577,30 +3530,9 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         }
     }
 
-    @Subscribe
-    public void onVarClientStrChanged(VarClientStrChanged event)
-    {
-        if (event.getIndex() == VarClientStr.INPUT_TEXT && "SEARCH".equals(activeInputMode))
-        {
-            FlipCandidate top = getTopCandidate();
-            if (top == null)
-            {
-                return;
-            }
-            String current = client.getVarcStrValue(VarClientStr.INPUT_TEXT);
-            String desired = fullSearchName(top);
-            searchEmptyTicks = 0;
-            searchFellBack = false;
-            if (current != null && current.isEmpty() && !desired.isBlank())
-            {
-                client.setVarcStrValue(VarClientStr.INPUT_TEXT, desired);
-            }
-        }
-    }
-
     /**
-     * GE-haku item-ID:n perusteella: kun hakukentässä on ehdotetun esineen nimi, tuloksiin asetetaan vain se esine
-     * (ei esim. "Raw shark" / "Shark lure" haulla "Shark"). Muu hakuteksti toimii normaalisti.
+     * GE-haku: tyhjällä tai ehdotukseen sopivalla haulla tuloksiin asetetaan vain ehdotettu esine (RuneLiten
+     * GrandExchangeSearched, ei automaattista kirjoitusta). Muu hakuteksti toimii normaalisti.
      */
     @Subscribe
     public void onGrandExchangeSearched(GrandExchangeSearched event)
@@ -3614,15 +3546,12 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         {
             return;
         }
+        // Ehdotus näytetään ainoana tuloksena, kun hakukenttä on tyhjä tai käyttäjän kirjoittama teksti sopii
+        // ehdotetun esineen nimeen. Hakukenttään ei kirjoiteta mitään.
         String typed = client.getVarcStrValue(VarClientStr.INPUT_TEXT);
-        if (typed == null || typed.isBlank())
-        {
-            return;
-        }
-        String t = typed.trim().toLowerCase(Locale.ROOT);
+        String t = typed == null ? "" : typed.trim().toLowerCase(Locale.ROOT);
         String full = fullSearchName(top).trim().toLowerCase(Locale.ROOT);
-        String plain = cleanSearchName(top).trim().toLowerCase(Locale.ROOT);
-        if (!t.equals(full) && !t.equals(plain))
+        if (!t.isEmpty() && !full.startsWith(t) && !full.contains(" " + t))
         {
             return;
         }
@@ -3659,7 +3588,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        if (!"flippinghelper".equals(event.getGroup()))
+        if (!CONFIG_GROUP.equals(event.getGroup()))
         {
             return;
         }
@@ -3700,24 +3629,7 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
                 pushStatus("The first search result is not the suggested item. Click the row highlighted in green.");
                 return;
             }
-            FlipCandidate candidate = getTopCandidate();
-            if (candidate == null)
-            {
-                return;
-            }
-            clientThread.invokeLater(() -> {
-                String desired = searchFellBack ? cleanSearchName(candidate) : fullSearchName(candidate);
-                if (!desired.isBlank())
-                {
-                    client.setVarcStrValue(VarClientStr.INPUT_TEXT, desired);
-                }
-            });
-            if (keyCode == KeyEvent.VK_E)
-            {
-                e.consume();
-                suppressTypedUntil = System.currentTimeMillis() + 300L;
-            }
-            return;
+            return; // haussa ei kirjoiteta mitään: ehdotus näkyy hakutuloksissa (onGrandExchangeSearched)
         }
 
         // E toimii vain kun vihjerivi on näkyvissä (arvo laskettu client-säikeessä joka tick).
@@ -3792,6 +3704,26 @@ public class FlippingHelperPlugin extends Plugin implements KeyListener
         if (p != null)
         {
             p.setKeyStatus(message, result.status == RemoteClient.KeyCheck.OK);
+        }
+    }
+
+    /** Siirtää asetukset vanhasta ryhmästä "flippinghelper" ryhmään "flipforge" (kerran). */
+    private void migrateConfigGroup()
+    {
+        String prefix = LEGACY_CONFIG_GROUP + ".";
+        for (String full : configManager.getConfigurationKeys(prefix))
+        {
+            if (!full.startsWith(prefix))
+            {
+                continue;
+            }
+            String key = full.substring(prefix.length());
+            String value = configManager.getConfiguration(LEGACY_CONFIG_GROUP, key);
+            if (value != null && configManager.getConfiguration(CONFIG_GROUP, key) == null)
+            {
+                configManager.setConfiguration(CONFIG_GROUP, key, value);
+            }
+            configManager.unsetConfiguration(LEGACY_CONFIG_GROUP, key);
         }
     }
 

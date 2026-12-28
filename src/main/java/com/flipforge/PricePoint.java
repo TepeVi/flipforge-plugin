@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 /** Yksi 5 min hintapiste wikin timeseries-datasta. */
 public final class PricePoint

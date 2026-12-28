@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 /** Arvioi, onko markkina liikkunut tarjouksen asettamisen jälkeen niin paljon, että tarjous kannattaa tarkistaa. */
 public final class MarketMove

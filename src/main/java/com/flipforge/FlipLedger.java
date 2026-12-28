@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import lombok.Builder;
 import lombok.Value;

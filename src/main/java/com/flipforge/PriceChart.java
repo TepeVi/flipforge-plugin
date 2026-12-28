@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import java.awt.BasicStroke;
 import java.awt.Color;

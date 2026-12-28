@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -31,7 +31,7 @@ public class FlipSuggestionOverlay extends Overlay
     private static final int HINT_TOP_OFFSET = 44;
 
     private final Client client;
-    private final FlippingHelperPlugin plugin;
+    private final FlipForgePlugin plugin;
     private final MouseManager mouseManager;
 
     private volatile Rectangle lastBounds = new Rectangle();
@@ -52,7 +52,7 @@ public class FlipSuggestionOverlay extends Overlay
     };
 
     @Inject
-    public FlipSuggestionOverlay(Client client, FlippingHelperPlugin plugin, MouseManager mouseManager)
+    public FlipSuggestionOverlay(Client client, FlipForgePlugin plugin, MouseManager mouseManager)
     {
         this.client = client;
         this.plugin = plugin;

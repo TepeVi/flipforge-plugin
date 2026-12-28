@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 /** Minkä talouden hinnoilla ehdotetaan: tavalliset maailmat vai hardcore-maailmat (oma pörssi, ei veroa). */
 public enum PriceMarket

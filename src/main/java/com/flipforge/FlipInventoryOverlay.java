@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -13,9 +13,9 @@ public class FlipInventoryOverlay extends WidgetItemOverlay
     private static final Color FILL = new Color(40, 200, 70, 70);
     private static final Color BORDER = new Color(60, 255, 100, 230);
 
-    private final FlippingHelperPlugin plugin;
+    private final FlipForgePlugin plugin;
 
-    public FlipInventoryOverlay(FlippingHelperPlugin plugin)
+    public FlipInventoryOverlay(FlipForgePlugin plugin)
     {
         this.plugin = plugin;
         showOnInventory();

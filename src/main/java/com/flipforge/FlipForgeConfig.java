@@ -1,12 +1,12 @@
-package com.fliphelper;
+package com.flipforge;
 
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.Range;
 
-@ConfigGroup("flippinghelper")
-public interface FlippingConfig extends Config
+@ConfigGroup(FlipForgePlugin.CONFIG_GROUP)
+public interface FlipForgeConfig extends Config
 {
     @ConfigItem(
             keyName = "enableServer",

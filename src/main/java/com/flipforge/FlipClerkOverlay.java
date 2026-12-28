@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -14,10 +14,10 @@ public class FlipClerkOverlay extends Overlay
 {
     private static final Color OUTLINE = new Color(40, 160, 255);
 
-    private final FlippingHelperPlugin plugin;
+    private final FlipForgePlugin plugin;
     private final ModelOutlineRenderer outlineRenderer;
 
-    FlipClerkOverlay(FlippingHelperPlugin plugin, ModelOutlineRenderer outlineRenderer)
+    FlipClerkOverlay(FlipForgePlugin plugin, ModelOutlineRenderer outlineRenderer)
     {
         this.plugin = plugin;
         this.outlineRenderer = outlineRenderer;

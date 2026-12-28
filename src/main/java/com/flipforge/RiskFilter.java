@@ -1,4 +1,4 @@
-package com.fliphelper;
+package com.flipforge;
 
 /** Suurin sallittu riskitaso ehdotuksille. */
 public enum RiskFilter
