@@ -7,7 +7,7 @@ import java.awt.Rectangle;
 import net.runelite.api.widgets.WidgetItem;
 import net.runelite.client.ui.overlay.WidgetItemOverlay;
 
-/** Korostaa inventaariossa ne ostetut esineet, jotka pitäisi laittaa myyntiin (ei vielä myyntitarjousta). */
+/** Highlights bought items in the inventory that should be put up for sale (no sell offer yet). */
 public class FlipInventoryOverlay extends WidgetItemOverlay
 {
     private static final Color FILL = new Color(40, 200, 70, 70);

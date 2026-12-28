@@ -1,6 +1,6 @@
 package com.flipforge;
 
-/** Minkä talouden hinnoilla ehdotetaan: tavalliset maailmat vai hardcore-maailmat (oma pörssi, ei veroa). */
+/** Which economy's prices to use: normal worlds or hardcore worlds (separate exchange, no tax). */
 public enum PriceMarket
 {
     AUTO("Automatic (by world)"),

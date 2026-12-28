@@ -61,7 +61,7 @@ public class FlipLedgerTest
         assertEquals(11000L, l.limitUsed(5, now));
         assertEquals(0L, l.limitUsed(5, t0 + 3 * h + 4 * h + 1));
         assertEquals(0L, l.limitUsed(99, now));
-        // uusi ikkuna alkaa vasta ensimmäisestä ostosta ikkunan umpeuduttua
+        // a new window starts only from the first purchase after the previous window has expired
         l.recordLimitBuy(5, 100, t0 + 3 * h + 5 * h);
         assertEquals(100L, l.limitUsed(5, t0 + 3 * h + 5 * h + 1000));
 

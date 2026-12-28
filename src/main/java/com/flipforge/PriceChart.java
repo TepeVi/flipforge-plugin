@@ -15,8 +15,8 @@ import javax.swing.JPanel;
 import net.runelite.client.ui.ColorScheme;
 
 /**
- * Pieni hintakäyrä ehdotetulle itemille: tunnin 5 min -pisteet (vihreä = ylin/myyntipuoli, punainen = alin/ostopuoli)
- * sekä ehdotetun osto- ja myyntihinnan vaakaviivat. Alla yksi tilastorivi.
+ * Small price chart for the suggested item: 5 min points (green = high/sell side, red = low/buy side)
+ * and horizontal lines for the suggested buy and sell prices. One statistics line below.
  */
 final class PriceChart extends JPanel
 {

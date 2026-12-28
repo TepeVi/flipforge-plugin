@@ -16,8 +16,8 @@ import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Pysyvä kirjanpito: toteutuneet flipit (voitto/tappio-historia), avoimet positiot ostohintoineen sekä GE-slottien
- * viimeisin tila (jotta uudelleenkirjautuminen ei laske samoja kauppoja kahdesti). Tallentuu JSON-tiedostoon.
+ * Persistent flip log: completed flips (profit/loss history), open positions with buy prices and the last
+ * known state of the GE slots (so logging in again does not count the same trades twice). Saved as JSON.
  */
 @Slf4j
 @Singleton
@@ -26,7 +26,7 @@ public class FlipLedger
     static final int MAX_ENTRIES = 1000;
     private static final long MERGE_WINDOW_MS = 3L * 60L * 60L * 1000L;
 
-    /** Yksi toteutunut myynti (peräkkäiset osatäyttöt samalla hinnalla yhdistetään). */
+    /** One completed sale (consecutive partial fills at the same price are merged). */
     public static final class Entry
     {
         private final long time;
@@ -84,7 +84,7 @@ public class FlipLedger
         }
     }
 
-    /** GE-slotin viimeksi nähty tila. */
+    /** Last seen state of a GE slot. */
     public static final class Slot
     {
         private final int itemId;
@@ -121,7 +121,7 @@ public class FlipLedger
         }
     }
 
-    /** Tallennettu avoin positio. */
+    /** Saved open position. */
     public static final class Position
     {
         private final int itemId;
@@ -153,13 +153,13 @@ public class FlipLedger
 
     private final List<Entry> history = new ArrayList<>();
     private final Map<Integer, Slot> slots = new HashMap<>();
-    /** GE:n ostoraja: esine -> [aika, määrä] -parit (vain viimeiset 4 h merkitsevät). */
+    /** GE buy limit: item -> [time, quantity] pairs (only the last 4 h matter). */
     private final Map<Integer, List<long[]>> limitBuys = new HashMap<>();
     public static final long LIMIT_WINDOW_MS = 4L * 60L * 60L * 1000L;
     private List<Position> positions = new ArrayList<>();
     private Filepath file;
     private int version = 0;
-    /** Viimeisin paikallinen tallennusaika (ms). Synkronoinnissa verrataan palvelimen versioon. */
+    /** Latest local save time (ms). Compared with the server version when syncing. */
     private long updated = 0L;
 
     public synchronized int getVersion()
@@ -257,7 +257,7 @@ public class FlipLedger
         }
     }
 
-    /** Koko kirjanpito JSON-muodossa (tiedostoon ja palvelimelle). */
+    /** The whole flip log as JSON (for the file and the server). */
     public synchronized JsonObject toJson()
     {
         JsonObject root = new JsonObject();
@@ -344,8 +344,8 @@ public class FlipLedger
     }
 
     /**
-     * Yhdistää palvelimelta haetun kirjanpidon: toteutuneet flipit yhdistetään (ei kaksoiskappaleita). Jos
-     * adoptState on tosi, myös avoimet positiot, GE-slotit ja ostorajat otetaan palvelimelta.
+     * Merges a flip log fetched from the server: completed flips are merged (no duplicates). If
+     * adoptState is true, open positions, GE slots and buy limits are also taken from the server.
      */
     public synchronized void mergeRemote(JsonObject remote, boolean adoptState)
     {
@@ -424,7 +424,7 @@ public class FlipLedger
         version++;
     }
 
-    /** Uusimmat ensin. */
+    /** Newest first. */
     public synchronized List<Entry> recent(int max)
     {
         List<Entry> out = new ArrayList<>();
@@ -463,7 +463,7 @@ public class FlipLedger
         return n;
     }
 
-    /** Kirjaa ostetut kappaleet GE:n 4 h ostorajaa varten. */
+    /** Records bought items for the GE 4 h buy limit. */
     public synchronized void recordLimitBuy(int itemId, long quantity, long timeMillis)
     {
         if (itemId <= 0 || quantity <= 0L)
@@ -474,10 +474,10 @@ public class FlipLedger
     }
 
     /**
-     * Ostorajaa käytetty nykyisessä 4 h ikkunassa. Ikkuna alkaa ikkunan ensimmäisestä ostosta ja nollautuu
-     * 4 h myöhemmin (kuten pelin oma ajastin).
+     * Buy limit used in the current 4 h window. The window starts at its first purchase and resets
+     * 4 h later (like the game's own timer).
      */
-    /** Esineet, joilla on ostorajakirjauksia (ostoraja voi olla täynnä). */
+    /** Items with buy limit records (the buy limit may be reached). */
     public synchronized java.util.Set<Integer> limitItemIds()
     {
         return new java.util.HashSet<>(limitBuys.keySet());

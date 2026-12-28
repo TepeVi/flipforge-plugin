@@ -14,7 +14,7 @@ public class ProfitCalculator
     private final Map<Integer, Long> totalBuyQtyByItem = new HashMap<>();
     private long realizedCostBasis = 0L;
 
-    /** Avoin positio: ostettu mutta ei vielä myyty. */
+    /** Open position: bought but not yet sold. */
     public static final class OpenPosition
     {
         private final int itemId;
@@ -44,7 +44,7 @@ public class ProfitCalculator
         }
     }
 
-    /** Hardcore-maailmojen pörssissä ei ole veroa. Asetetaan pluginista valitun talouden mukaan. */
+    /** The hardcore worlds' exchange has no tax. Set from the plugin according to the selected economy. */
     private static volatile boolean taxFree = false;
 
     public static void setTaxFree(boolean value)
@@ -98,7 +98,7 @@ public class ProfitCalculator
         totalBuyQtyByItem.put(itemId, newQty);
     }
 
-    /** Palauttaa tallennetun avoimen position (esim. uudelleenkäynnistyksen jälkeen). */
+    /** Restores a saved open position (e.g. after a restart). */
     public void restorePosition(int itemId, long quantity, long totalCost)
     {
         if (itemId <= 0 || quantity <= 0L || totalCost <= 0L)
@@ -110,8 +110,8 @@ public class ProfitCalculator
     }
 
     /**
-     * Pienentää avoimen position enintään määrään maxQty (keskihinta säilyy). Käytetään, kun esinettä ei oikeasti
-     * enää omisteta (myyty muualla, käytetty tms.). Palauttaa true, jos jotain muuttui.
+     * Reduces an open position to at most maxQty (average price kept). Used when the item is no longer
+     * actually owned (sold elsewhere, used, etc.). Returns true if something changed.
      */
     public boolean trimPosition(int itemId, long maxQty)
     {
@@ -153,7 +153,7 @@ public class ProfitCalculator
         long avgBuy = getAverageBuyPrice(itemId);
         if (avgBuy <= 0L)
         {
-            // Ei tiedossa olevaa ostoa tässä istunnossa: koko myyntihintaa ei lasketa voitoksi.
+            // No known buy in this session: the whole sell price is not counted as profit.
             return 0L;
         }
         realizedCostBasis += avgBuy * (long) quantitySold;
@@ -184,13 +184,13 @@ public class ProfitCalculator
         return netProfit;
     }
 
-    /** Myytyjen kappaleiden ostohinta yhteensä (ROI:n nimittäjä). */
+    /** Total buy cost of the sold items (ROI denominator). */
     public long getRealizedCostBasis()
     {
         return realizedCostBasis;
     }
 
-    /** Nollaa realisoituneet luvut mutta säilyttää avoimet positiot. */
+    /** Resets realized figures but keeps open positions. */
     public void resetRealized()
     {
         realizedCostBasis = 0L;

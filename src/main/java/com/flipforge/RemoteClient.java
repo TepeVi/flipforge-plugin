@@ -17,8 +17,8 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * FlipForge-palvelimen asiakas: avaimen tarkistus ja ehdotusten haku.
- * Blokkaava: kutsu vain taustasäikeestä. Osoite tulee asetuksista, anonyymi asennustunniste otsakkeessa X-Client-Id.
+ * FlipForge server client: connection check and suggestions.
+ * Blocking: call only from a background thread. URL from the config, anonymous install ID in the X-Client-Id header.
  */
 final class RemoteClient
 {
@@ -49,7 +49,7 @@ final class RemoteClient
     }
 
 
-    /** Palvelimen virheviesti (JSON-kenttä "message"), tai tyhjä. */
+    /** Server error message (JSON field "message"), or empty. */
     private static String errorMessage(Response response)
     {
         try
@@ -66,12 +66,12 @@ final class RemoteClient
         }
         catch (IOException | RuntimeException ex)
         {
-            // ei viestiä
+            // no message
         }
         return null;
     }
 
-    /** Yhteystesti palvelimeen. Blokkaava: vain taustasäikeestä. */
+    /** Connection test to the server. Blocking: background thread only. */
     KeyResult verify(String baseUrl, String clientId)
     {
         String history = historyUrl(baseUrl);
@@ -142,7 +142,7 @@ final class RemoteClient
         long capitalFloor;
     }
 
-    /** Pyytää ehdotukset palvelimelta (hinnoittelu tehdään siellä). Blokkaava: vain taustasäikeestä. */
+    /** Requests suggestions from the server (pricing is done there). Blocking: background thread only. */
     SuggestResult suggest(String baseUrl, String clientId, JsonObject requestBody) throws IOException
     {
         String history = historyUrl(baseUrl);
@@ -222,7 +222,7 @@ final class RemoteClient
         return history.substring(0, history.length() - "/v1/history".length()) + path;
     }
 
-    /** Hakee JSON-vastauksen palvelimelta (GET, asennustunniste otsakkeessa). Virhekoodit ServerExceptionina. */
+    /** Fetches a JSON response from the server (GET, install ID in a header). Error codes as ServerException. */
     private JsonObject getJson(String baseUrl, String clientId, String path) throws IOException
     {
         String url = endpoint(baseUrl, path);
@@ -254,8 +254,8 @@ final class RemoteClient
     }
 
     /**
-     * Markkinakuva palvelimelta (ei Wikiä suoraan). Rivi: [nimi, buy(wikin high), sell(wikin low), buyTime, sellTime,
-     * high1h, low1h, volume1h, limit]. Blokkaava: vain taustasäikeestä.
+     * Market snapshot from the server (not the Wiki directly). Row: [name, buy (wiki high), sell (wiki low), buyTime, sellTime,
+     * high1h, low1h, volume1h, limit]. Blocking: background thread only.
      */
     Map<Integer, ItemMarketData> fetchMarket(String baseUrl, String clientId, String game) throws IOException
     {
@@ -293,7 +293,7 @@ final class RemoteClient
         return out;
     }
 
-    /** Tavallisille maailmoille ei lisätä mitään (sama osoite kuin ennen), hardcorelle "game=osrs-hc". */
+    /** Nothing is added for normal worlds, "game=osrs-hc" for hardcore. */
     static String gameQuery(String sep, String game)
     {
         return GAME_HARDCORE.equals(game) ? sep + "game=" + GAME_HARDCORE : "";
@@ -302,7 +302,7 @@ final class RemoteClient
     static final String GAME_MAIN = "osrs";
     static final String GAME_HARDCORE = "osrs-hc";
 
-    /** Itemin 5 min historia palvelimelta (palvelin hakee Wikistä välimuistilla). Blokkaava: vain taustasäikeestä. */
+    /** 5 min history of an item from the server (the server caches the Wiki). Blocking: background thread only. */
     List<PricePoint> fetchSeries(String baseUrl, String clientId, int itemId, String game) throws IOException
     {
         JsonObject root = getJson(baseUrl, clientId, "/v1/series?id=" + itemId + gameQuery("&", game));
@@ -325,7 +325,7 @@ final class RemoteClient
     static final class LedgerSnapshot
     {
         final long updated;
-        final JsonObject ledger; // null, jos palvelimella ei ole vielä kirjanpitoa
+        final JsonObject ledger; // null if the server has no flip log yet
 
         LedgerSnapshot(long updated, JsonObject ledger)
         {
@@ -334,7 +334,7 @@ final class RemoteClient
         }
     }
 
-    /** Hakee tallennetun kirjanpidon palvelimelta. Blokkaava: vain taustasäikeestä. */
+    /** Fetches the saved flip log from the server. Blocking: background thread only. */
     LedgerSnapshot fetchLedger(String baseUrl, String clientId) throws IOException
     {
         JsonObject root = getJson(baseUrl, clientId, "/v1/ledger");
@@ -344,8 +344,8 @@ final class RemoteClient
     }
 
     /**
-     * Tallentaa kirjanpidon palvelimelle. baseUpdated = viimeisin tunnettu palvelimen versio; jos palvelimella on
-     * uudempi, vastaus on ServerException(409). Palauttaa uuden palvelinversion.
+     * Saves the flip log to the server. baseUpdated = latest known server version; if the server has
+     * a newer one, the response is ServerException(409). Returns the new server version.
      */
     long pushLedger(String baseUrl, String clientId, long baseUpdated, JsonObject ledger) throws IOException
     {

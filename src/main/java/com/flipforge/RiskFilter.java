@@ -1,6 +1,6 @@
 package com.flipforge;
 
-/** Suurin sallittu riskitaso ehdotuksille. */
+/** Highest allowed risk level for suggestions. */
 public enum RiskFilter
 {
     LOW("Low"),
@@ -19,7 +19,7 @@ public enum RiskFilter
         return label;
     }
 
-    /** @param riskLabel Palvelimen riskiluokka: "Low", "Medium" tai "High". */
+    /** @param riskLabel Server risk class: "Low", "Medium" or "High". */
     public boolean allows(String riskLabel)
     {
         if (this == HIGH)

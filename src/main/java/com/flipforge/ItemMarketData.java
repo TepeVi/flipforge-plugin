@@ -18,12 +18,12 @@ public class ItemMarketData
     long volume1h;
     int buyLimit;
 
-    /** Viimeisintä myyntikauppaa vanhempi kuin tämä (s) ei kelpaa myyntihinnan pohjaksi, jos tunnin keskiarvo on. */
+    /** A last sell trade older than this (s) is not used as the sell price base if an hourly average exists. */
     static final long STALE_HIGH_SECONDS = 15L * 60L;
 
     /**
-     * Myyntihinnan pohja: viimeisin "high"-kauppa, paitsi jos se on vanha tai alempi kuin viimeisin "low"
-     * (hiljainen pörssi, esim. hardcore-maailmat). Silloin käytetään tunnin keskiarvoa (-1 gp), vähintään low + 1.
+     * Sell price base: the latest "high" trade, unless it is old or lower than the latest "low"
+     * (quiet market, e.g. hardcore worlds). Then the hourly average (-1 gp) is used, at least low + 1.
      */
     public int sellTarget(long nowEpochSeconds)
     {

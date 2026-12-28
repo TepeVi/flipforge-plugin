@@ -20,14 +20,14 @@ import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
-/** Piirtää chat-ruudun syöttökehotteeseen yhden sinisen vihjerivin ("Paina [E] ..."). Klikkaus rivillä täyttää arvon. */
+/** Draws one blue hint line in the chatbox input prompt ("Press [E] ..."). Clicking the line fills in the value. */
 @Slf4j
 public class FlipSuggestionOverlay extends Overlay
 {
     private static final Color HINT_COLOR = new Color(30, 60, 255);
-    /** Vihjeen vasen reuna chat-ruudun reunasta (Copilotin punaiset rivit alkavat samasta kohdasta). */
+    /** Left edge of the hint from the chatbox edge (aligned with other plugins' hint lines). */
     private static final int HINT_LEFT_OFFSET = 8;
-    /** Vihjeen yläreunan etäisyys chat-ruudun yläreunasta (Copilotin kaksi riviä ovat tämän yläpuolella). */
+    /** Distance of the hint from the top of the chatbox (other plugins' lines may be above it). */
     private static final int HINT_TOP_OFFSET = 44;
 
     private final Client client;
@@ -102,8 +102,8 @@ public class FlipSuggestionOverlay extends Overlay
         graphics.setFont(FontManager.getRunescapeFont());
         FontMetrics fm = graphics.getFontMetrics();
         int width = fm.stringWidth(text);
-        int x = bounds.x + HINT_LEFT_OFFSET; // samassa linjassa Copilotin punaisten rivien kanssa (vasen reuna)
-        int y = bounds.y + HINT_TOP_OFFSET + fm.getAscent(); // omalla rivillään Copilotin rivien alapuolella
+        int x = bounds.x + HINT_LEFT_OFFSET; // aligned with other plugins' hint lines (left edge)
+        int y = bounds.y + HINT_TOP_OFFSET + fm.getAscent(); // on its own line below them
 
         graphics.setColor(Color.BLACK);
         graphics.drawString(text, x + 1, y + 1);

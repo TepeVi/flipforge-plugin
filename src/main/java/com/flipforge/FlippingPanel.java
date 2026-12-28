@@ -29,12 +29,12 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 
 /**
- * Sivupaneeli: yksi ehdotus kerrallaan, asetukset (säätöväli, riski) ja istuntotilastot.
- * Kaikki metodit kutsutaan Swing-säikeessä.
+ * Side panel: one suggestion at a time, settings (adjust interval, risk) and session statistics.
+ * All methods are called on the Swing thread.
  */
 public class FlippingPanel extends PluginPanel
 {
-    /** Paneelin toiminnot, jotka plugin toteuttaa. */
+    /** Panel actions implemented by the plugin. */
     public interface Listener
     {
         void onRefresh();
@@ -62,7 +62,7 @@ public class FlippingPanel extends PluginPanel
         void onResetDefaults();
     }
 
-    // Oletusasetukset (Oletusasetukset-nappi): 30 min, korkea riski, ei minimivoittoa.
+    // Defaults (Reset to defaults button): 30 min, high risk, no minimum profit.
     public static final int DEFAULT_HORIZON = 30;
     public static final RiskFilter DEFAULT_RISK = RiskFilter.HIGH;
     public static final long DEFAULT_MIN_PROFIT = 0L;
@@ -157,29 +157,35 @@ public class FlippingPanel extends PluginPanel
         clockTimer.start();
     }
 
-    /** Pysäyttää kellon; kutsutaan pluginin sammuessa. */
+    /** Stops the clock; called when the plugin shuts down. */
     public void dispose()
     {
         clockTimer.stop();
     }
 
-    // ---------------------------------------------------------------- rakenne
+    // ---------------------------------------------------------------- layout
 
     private final JLabel keyStatusLabel = new JLabel(" ");
 
+    static final String DISCORD_URL = "https://discord.gg/nBCfK55nww";
+
+    /** Top row: server connection status and a link to the FlipForge Discord. */
     private JPanel buildKeyBox()
     {
-        JPanel box = new JPanel();
-        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+        JPanel box = new JPanel(new BorderLayout(4, 0));
         box.setBackground(ColorScheme.DARK_GRAY_COLOR);
         box.setAlignmentX(LEFT_ALIGNMENT);
         style(keyStatusLabel, Font.PLAIN, 11, Color.LIGHT_GRAY);
         keyStatusLabel.setText("Connecting to server...");
-        box.add(keyStatusLabel);
+        box.add(keyStatusLabel, BorderLayout.CENTER);
+        JButton discord = linkButton("Discord");
+        discord.setToolTipText("FlipForge Discord: support, feedback and updates");
+        discord.addActionListener(e -> net.runelite.client.util.LinkBrowser.browse(DISCORD_URL));
+        box.add(discord, BorderLayout.EAST);
         return box;
     }
 
-    /** Näyttää yhteyden tilan palvelimeen. Kutsu mistä tahansa säikeestä. */
+    /** Shows the server connection status. May be called from any thread. */
     public void setKeyStatus(String text, boolean ok)
     {
         javax.swing.SwingUtilities.invokeLater(() -> {
@@ -483,7 +489,7 @@ public class FlippingPanel extends PluginPanel
         return box;
     }
 
-    /** Pysyvä voitto/tappio-historia (säilyy istuntojen yli). */
+    /** Persistent profit/loss history (kept across sessions). */
     public void setHistory(long totalProfit, int count, int wins, List<FlipLedger.Entry> recent)
     {
         if (count == 0)
@@ -533,13 +539,13 @@ public class FlippingPanel extends PluginPanel
         return row;
     }
 
-    // ------------------------------------------------------------- päivitykset
+    // ------------------------------------------------------------- updates
 
     /**
-     * @param candidate ehdotus tai null
-     * @param quantity  oikeasti ostettava määrä (kultarajoitukset huomioitu)
-     * @param index     ehdotuksen järjestysnumero (1-alkuinen)
-     * @param total     ehdotuksia yhteensä
+     * @param candidate suggestion or null
+     * @param quantity  quantity that can actually be bought (coin limits applied)
+     * @param index     suggestion number (1-based)
+     * @param total     total number of suggestions
      */
     public void setSuggestion(FlipCandidate candidate, int quantity, int index, int total)
     {
@@ -590,7 +596,7 @@ public class FlippingPanel extends PluginPanel
     private String modifyPrice;
     private String modifyDetail;
 
-    /** Muokkausehdotus ehdotuskortin paikalle (Copilotin tapaan); null palauttaa osto-ehdotuksen. */
+    /** Modify suggestion in place of the suggestion card; null restores the buy suggestion. */
     public void setModifyAction(String title, String price, String detail)
     {
         modifyTitle = title;
@@ -599,13 +605,13 @@ public class FlippingPanel extends PluginPanel
         setSuggestion(lastCandidate, lastQuantity, lastIndex, lastTotal);
     }
 
-    /** Päivittää ehdotuksen hintakäyrän (5 min -historia) ja tilastorivin. */
+    /** Updates the suggestion's price chart (5 min history) and statistics line. */
     public void setChart(List<PricePoint> points, long buyPrice, long sellPrice, long volume1h)
     {
         priceChart.setData(points, buyPrice, sellPrice, volume1h);
     }
 
-    /** Punainen huomautus (esim. peruutussuositus); null piilottaa. */
+    /** Red notice (e.g. a cancel suggestion); null hides it. */
     public void setNotice(String text)
     {
         boolean show = text != null && !text.isBlank();
@@ -614,7 +620,7 @@ public class FlippingPanel extends PluginPanel
         revalidate();
     }
 
-    /** Oranssi myyntivihje (ostettu esine odottaa myyntiä); null piilottaa. */
+    /** Orange sell hint (a bought item is waiting to be sold); null hides it. */
     public void setSellHint(String text)
     {
         boolean show = text != null && !text.isBlank();
@@ -678,7 +684,7 @@ public class FlippingPanel extends PluginPanel
         hourlyValue.setText(formatGp(hourly) + " gp/h");
     }
 
-    // ---------------------------------------------------------------- apurit
+    // ---------------------------------------------------------------- helpers
 
     private void styleSegments()
     {
@@ -789,9 +795,9 @@ public class FlippingPanel extends PluginPanel
         return sign + NumberFormat.getIntegerInstance(FI).format(abs);
     }
 
-    // ------------------------------------------------------------- ikonipainike
+    // ------------------------------------------------------------- icon button
 
-    /** Pieni vektoripiirretty ikonipainike (ei riipu fontin symboleista). */
+    /** Small vector-drawn icon button (does not depend on font symbols). */
     private static final class IconButton extends JButton
     {
         enum Kind

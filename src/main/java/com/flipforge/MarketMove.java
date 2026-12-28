@@ -1,13 +1,13 @@
 package com.flipforge;
 
-/** Arvioi, onko markkina liikkunut tarjouksen asettamisen jälkeen niin paljon, että tarjous kannattaa tarkistaa. */
+/** Estimates whether the market has moved enough since an offer was placed that the offer should be checked. */
 public final class MarketMove
 {
     private MarketMove()
     {
     }
 
-    /** Suhteellinen muutos (esim. 0,04 = +4 %); 0 jos lähtötaso on tuntematon. */
+    /** Relative change (e.g. 0.04 = +4 %); 0 if the starting level is unknown. */
     public static double change(double placedMid, double currentMid)
     {
         if (placedMid <= 0.0 || currentMid <= 0.0)
@@ -18,8 +18,8 @@ public final class MarketMove
     }
 
     /**
-     * @param thresholdPct raja prosentteina; 0 tai pienempi = pois käytöstä
-     * @param ignoreRise   totta notkahdusostolle: hinnan nousu ei ole hätä (tarjous vain odottaa), vain romahdus on
+     * @param thresholdPct threshold in percent; 0 or less = disabled
+     * @param ignoreRise   true for a dip buy: a price rise is not a problem (the offer just waits), only a crash is
      */
     public static boolean isExcessive(double placedMid, double currentMid, double thresholdPct, boolean ignoreRise)
     {

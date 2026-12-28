@@ -21,9 +21,9 @@ public class ItemMarketDataTest
     @Test
     public void staleOrInvertedHighFallsBackToHourAverage()
     {
-        // Hardcore Revenant ether: high 145 (23 min vanha) < low 160, tunnin keskiarvo 190
+        // Hardcore Revenant ether: high 145 (23 min old) < low 160, hourly average 190
         assertEquals(189, md(145, 1000, 160, 190).sellTarget(1000 + 23 * 60));
-        assertEquals(189, md(145, 1000, 160, 190).sellTarget(1010)); // nurinkurinen, vaikka tuore
-        assertEquals(171, md(150, 1000, 170, 150).sellTarget(5000)); // keskiarvo alle low -> low + 1
+        assertEquals(189, md(145, 1000, 160, 190).sellTarget(1010)); // inverted, even though recent
+        assertEquals(171, md(150, 1000, 170, 150).sellTarget(5000)); // average below low -> low + 1
     }
 }

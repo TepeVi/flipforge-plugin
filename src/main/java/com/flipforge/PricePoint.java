@@ -1,6 +1,6 @@
 package com.flipforge;
 
-/** Yksi 5 min hintapiste wikin timeseries-datasta. */
+/** One 5 min price point from the wiki timeseries data. */
 public final class PricePoint
 {
     private final int avgHigh;

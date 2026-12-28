@@ -3,7 +3,7 @@ package com.flipforge;
 import java.util.List;
 import java.util.Objects;
 
-/** Paneelissa näytettävät istuntotilastot (muuttumaton). */
+/** Session statistics shown in the panel (immutable). */
 public final class SessionStats
 {
     public static final SessionStats EMPTY = new SessionStats(0L, 0L, 0, 0.0, System.currentTimeMillis(), 0L, List.of());
@@ -86,7 +86,7 @@ public final class SessionStats
         return Objects.hash(profit, unrealizedProfit, flips, roiPct, sessionStartMillis, portfolioValue, holdings);
     }
 
-    /** Yksi rivi omistuslistassa: avoin positio ja sen realisoimaton voitto. */
+    /** One row in the holdings list: an open position and its unrealized profit. */
     public static final class Holding
     {
         private final long quantity;

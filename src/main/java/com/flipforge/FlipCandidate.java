@@ -21,7 +21,7 @@ public class FlipCandidate
     String riskLevel;
     int confidenceScore;
     double score;
-    /** Historiasta arvioitu todennäköisyys, että osto/myynti täyttyy valitussa ajassa (0 = ei tietoa). */
+    /** Probability (from history) that the buy/sell fills within the chosen time (0 = unknown). */
     double pBuy;
     double pSell;
 }

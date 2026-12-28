@@ -84,20 +84,20 @@ import net.runelite.client.util.ImageUtil;
 public class FlipForgePlugin extends Plugin implements KeyListener
 {
     static final String CONFIG_GROUP = "flipforge";
-    /** Vanha asetusryhmä: arvot siirretään uuteen ryhmään käynnistyksessä (ei nollaa käyttäjien asetuksia). */
+    /** Old config group: values are moved to the new group on startup (users' settings are not reset). */
     private static final String LEGACY_CONFIG_GROUP = "flippinghelper";
-    /** Oletusasetukset-napin nollaamat asetukset (ei serverUrl eikä asennustunnistetta). */
+    /** Settings reset by the Reset to defaults button (not serverUrl or the install ID). */
     private static final String[] RESETTABLE_KEYS = {"budget", "minRoi", "maxResults", "filterMode",
             "useHistory", "minFillPct", "priceMarket", "showHighlights", "maxMovePct"};
-    /** Ostotarjous, joka on asetettaessa vähintään tämän verran (1 %) markkinan low-hintaa alempana, on "notkahdustarjous". */
+    /** A buy offer placed at least this much (1 %) below the market low price is a "dip offer". */
     private static final double DIP_OFFER_MIN_GAP = 0.01;
-    /** Pelin "valittu GE-esine" -varp (CURRENT_GE_ITEM). */
+    /** The game's "selected GE item" varp (CURRENT_GE_ITEM). */
     private static final int VARP_CURRENT_GE_ITEM = 1151;
     private static final int REFRESH_INTERVAL_SECONDS = 30;
     private static final double PRICE_DRIFT_THRESHOLD = 0.02;
     /**
-     * Odotusaika peruutuskehotukselle kaupankäyntivolyymin (kauppaa tunnissa) mukaan. Pisteiden välissä
-     * interpoloidaan logaritmisesti: vilkas esine 2 min, 100/h 3,5 min, 30/h 12,5 min, 10/h tai vähemmän 20 min.
+     * Wait time before a modify/cancel prompt, by trading volume (trades per hour). Interpolated
+     * logarithmically between points: busy item 2 min, 100/h 3.5 min, 30/h 12.5 min, 10/h or less 20 min.
      */
     private static final double[] CONFIRM_VOLUMES = {10.0, 30.0, 100.0, 500.0};
     private static final long[] CONFIRM_MS = {20L * 60_000L, 750_000L, 210_000L, 120_000L};
@@ -108,8 +108,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Kuinka kauan tarjous saa olla kokonaan täyttymättä (0 kauppaa) ennen peruutuskehotusta, volyymin mukaan:
-     * vilkas esine 10 min, 100/h 15 min, 30/h 22 min, 10/h tai vähemmän (tai ei dataa) 30 min.
+     * How long an offer may stay completely unfilled (0 trades) before a prompt, by volume:
+     * busy item 10 min, 100/h 15 min, 30/h 22 min, 10/h or less (or no data) 30 min.
      */
     private static final long[] STALE_MS = {30L * 60_000L, 22L * 60_000L, 15L * 60_000L, 10L * 60_000L};
 
@@ -174,7 +174,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     private okhttp3.OkHttpClient okHttpClient;
 
     private RemoteClient remoteClient;
-    /** Totta vasta kun palvelin on hyväksynyt avaimen (tai viimeisestä hyväksynnästä on alle 24 h, eikä palvelin vastaa). */
+    /** True when the server connection is enabled and the server has not refused it. */
     private volatile boolean keyValid = false;
     private volatile String playerName = null;
     private volatile long lastKeyCheckMs = 0L;
@@ -187,7 +187,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     @Inject
     private net.runelite.client.ui.overlay.outline.ModelOutlineRenderer modelOutlineRenderer;
 
-    /** Näkyvissä olevat GE-virkailijat (NpcSpawned/NpcDespawned), ei koko näkymän läpikäyntiä. */
+    /** Visible GE clerks (NpcSpawned/NpcDespawned), no scene scanning. */
     private final Set<net.runelite.api.NPC> geClerkNpcs = ConcurrentHashMap.newKeySet();
     private static final Set<Integer> GE_CLERK_IDS = Set.of(
             net.runelite.api.gameval.NpcID.GE_CLERK_1, net.runelite.api.gameval.NpcID.GE_CLERK_2,
@@ -215,20 +215,20 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     private final Map<Integer, Long> boughtItemCosts = new ConcurrentHashMap<>();
     private final Map<Integer, Long> boughtItemQuantities = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> boughtItemSellPrices = new ConcurrentHashMap<>();
-    /** Omistettujen esineiden myyntitavoite viime tuntien hintahistorian perusteella (ei vain hetkellisen wiki-hinnan). */
+    /** Sell target for owned items from recent price history (not just the momentary wiki price). */
     private final Map<Integer, Integer> historySellTargets = new ConcurrentHashMap<>();
-    /** 3 h high-hintojen 75 % kvantiili: jos hinta käy tätä kautta säännöllisesti, tappiolla ei kannata myydä. */
+    /** 75 % quantile of 3 h high prices: if the price regularly reaches this, selling at a loss is not worth it. */
     private final Map<Integer, Integer> historyRecoveryHigh = new ConcurrentHashMap<>();
     private static final double NO_PANIC_QUANTILE = 0.75;
     private static final int NO_PANIC_POINTS = 36;     // 36 x 5 min = 3 h
-    private static final int NO_PANIC_MIN_POINTS = 12; // vähintään 1 h dataa
+    private static final int NO_PANIC_MIN_POINTS = 12; // at least 1 h of data
     private static final int SELL_HISTORY_POINTS = 36; // 36 x 5 min = 3 h
     private static final double SELL_HISTORY_QUANTILE = 0.65;
     private static final double SELL_HISTORY_MAX_PREMIUM = 0.08;
     private static final int SELL_HISTORY_RECENT_POINTS = 12; // 12 x 5 min = 1 h
-    private static final int SELL_HISTORY_MAX_ITEMS = 40; // historiahakuja enintään per päivitys
-    // Hiljaisille esineille (alle tämän kpl/h) myyntitavoite 24 h mediaanista: backtestissä (main game, 4 h myyntiaika)
-    // +2,2 % vs. markkina, kun 3 h sääntö antoi +0,8 %. Vilkkailla 3 h sääntö oli parempi.
+    private static final int SELL_HISTORY_MAX_ITEMS = 40; // max history fetches per update
+    // For quiet items (below this many per hour) the sell target is the 24 h median: in a backtest (main game, 4 h to sell)
+    // +2.2 % vs. market, while the 3 h rule gave +0.8 %. For busy items the 3 h rule was better.
     private static final long SELL_24H_MAX_VOLUME = 1000L;
     private static final int SELL_24H_POINTS = 288; // 288 x 5 min = 24 h
     private volatile Set<Integer> inventoryItemIds = Set.of();
@@ -268,27 +268,27 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
     @Getter
     private volatile String cancelRecommendation;
-    /** GE-haku: ensimmäinen hakutulos ei ole ehdotettu esine -> Enter estetään, oikea tulos korostetaan. */
+    /** GE search: if the first result is not the suggested item, Enter is blocked and the right result is highlighted. */
     private volatile boolean searchEnterBlocked = false;
     private volatile int searchTargetId = -1;
     private int searchGuardTicks = 0;
-    /** Viimeisin nähty pankin sisältö (esine -> kpl, notet yhdistetty). Tyhjä kunnes pankki avataan. */
+    /** Last seen bank contents (item -> quantity, notes merged). Empty until the bank is opened. */
     private final Map<Integer, Long> bankCounts = new HashMap<>();
     private boolean bankSeen = false;
-    /** Omistusten tarkistus odottaa seuraavaan tickiin, jotta pankki ja inventaario ovat ehtineet päivittyä. */
+    /** Holdings check waits until the next tick so the bank and inventory have updated. */
     private boolean reconcilePending = false;
-    /** Ollaanko F2P-maailmassa (päivitetään joka tick). Silloin palvelin ei ehdota jäsenesineitä. */
+    /** Whether we are on a F2P world (updated every tick). Then the server does not suggest members items. */
     private volatile boolean f2pWorld = false;
-    /** Valittu talous palvelimelle: "osrs" (main game) tai "osrs-hc" (hardcore-maailmat, ei veroa). */
+    /** Economy sent to the server: "osrs" (main game) or "osrs-hc" (hardcore worlds, no tax). */
     private volatile String activeGame = RemoteClient.GAME_MAIN;
-    /** GE:n tarjousruudun korostukset (päivitetään joka tick): määrä-, hinta- tai vahvistusnappi. */
+    /** GE offer setup highlights (updated every tick): quantity, price or confirm button. */
     private volatile Rectangle setupQtyHighlight = null;
     private volatile Rectangle setupPriceHighlight = null;
     private volatile Rectangle setupConfirmHighlight = null;
-    /** Tarjousruudun tilarivi: mitä FlipForge näkee (näkyy ruudun yläreunassa). */
+    /** Offer setup status line: what FlipForge sees (shown at the top of the window). */
     private volatile String setupStatusText = null;
     private volatile Rectangle setupStatusAnchor = null;
-    /** Inventaarion esineet (normalisoidut id:t), jotka pitäisi laittaa myyntiin: ostettu, ei vielä myyntitarjousta. */
+    /** Inventory items (normalized ids) that should be put up for sale: bought, no sell offer yet. */
     private volatile Set<Integer> sellHighlightIds = Set.of();
     private Overlay inventoryOverlay;
 
@@ -308,29 +308,29 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         volatile long price;
         volatile int totalQuantity;
         volatile int lastQuantitySold;
-        /** Milloin tarjous nähtiin ensimmäisen kerran (tai sen hinta/puoli muuttui). */
+        /** When the offer was first seen (or its price/side changed). */
         volatile long placedMillis;
-        /** Ostotarjouksen syvyys markkinan low-hinnasta asetettaessa (0..1), -1 = tuntematon. */
+        /** Depth of a buy offer below the market low price when placed (0..1), -1 = unknown. */
         volatile double placedGapPct = -1.0;
-        /** Markkinan keskihinta ((high+low)/2) tarjouksen asetushetkellä; 0 = tuntematon. */
+        /** Market mid price ((high+low)/2) when the offer was placed; 0 = unknown. */
         volatile double placedMid = 0.0;
-        /** Milloin tarjous alkoi olla yhtäjaksoisesti väärällä puolella markkinaa; 0 = ei nyt. */
+        /** Since when the offer has been continuously on the wrong side of the market; 0 = not now. */
         volatile long adverseSinceMs = 0L;
-        /** Viimeisin täyttö (osa tai kaikki); 0 = ei vielä. */
+        /** Last fill (partial or full); 0 = none yet. */
         volatile long lastFillMillis = 0L;
-        /** Milloin tarjous jäi yhtäjaksoisesti markkinan taakse (muokkausehdotusta varten); 0 = ei nyt. */
+        /** Since when the offer has been continuously behind the market (for modify suggestions); 0 = not now. */
         volatile long behindSinceMs = 0L;
-        /** Tarjous asetettiin pluginin ollessa päällä (tunnetaan aloitusaika) -> lopputulos voidaan raportoida. */
+        /** The offer was placed while the plugin was running (start time known) -> its outcome can be reported. */
         volatile boolean placedObserved = false;
         volatile boolean outcomeReported = false;
     }
 
-    /** Valmiiksi tai peruutetuiksi päättyneet tarjoukset, jotka lähetetään seuraavan ehdotushaun mukana. */
+    /** Offers that finished (completed or cancelled), sent with the next suggestion request. */
     private final java.util.concurrent.ConcurrentLinkedQueue<JsonObject> pendingOutcomes =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final int MAX_PENDING_OUTCOMES = 100;
 
-    /** Muokkausehdotus aktiiviselle tarjoukselle (näytetään paneelin ylimpänä ehdotuksena). */
+    /** Modify suggestion for an active offer (shown as the top suggestion in the panel). */
     static final class ModifyAction
     {
         final int slot;
@@ -339,7 +339,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         final long oldPrice;
         final long newPrice;
         final int remaining;
-        /** Tappio yhteensä, jos myydään uudella hinnalla ostohinnan alle (0 = ei tappiota). */
+        /** Total loss if sold at the new price below the buy price (0 = no loss). */
         final long loss;
         final String name;
 
@@ -356,9 +356,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    // Muokkausehdotus (Copilotin tapaan): tarjous jää markkinasta vähintään tämän verran (0,3 %, väh. 1 gp) jälkeen.
+    // Modify suggestion: the offer is behind the market by at least this much (0.3 %, min 1 gp).
     private static final double MODIFY_MIN_STEP = 0.003;
-    // Tappiollinen myynti ehdotetaan maltillisemmin: vähintään 3 x säätöväli ja 30 min ilman täyttöä.
+    // Selling at a loss is suggested more cautiously: at least 3 x the adjust interval and 30 min without fills.
     private static final int LOSS_WAIT_ADJUST_MULT = 3;
     private static final long LOSS_MIN_WAIT_MS = 30L * 60_000L;
     private volatile List<ModifyAction> modifyActions = List.of();
@@ -447,7 +447,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             @Override
             public void onResetDefaults()
             {
-                // Kaikki asetukset oletuksiin; asennustunniste ja palvelimen osoite (serverUrl) säilyvät.
+                // All settings to defaults; the install ID and server URL (serverUrl) are kept.
                 for (String k : RESETTABLE_KEYS)
                 {
                     configManager.unsetConfiguration(CONFIG_GROUP, k);
@@ -639,8 +639,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Odotettu voitto/tappio per tarjous (verojen jälkeen). Myynti: koko tarjous ostohinnalla; osto: jos esine
-     * myydään nykyiseen markkinahintaan (wikin ylin - 1). Null, jos ostohintaa tai markkinaa ei tunneta.
+     * Expected profit/loss per offer (after tax). Sell: whole offer at the buy price; buy: if the item
+     * is sold at the current market price (wiki high - 1). Null if the buy price or market is unknown.
      */
     private long[] expectedOfferProfit(TrackedOffer offer)
     {
@@ -662,7 +662,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         else
         {
-            // Ensisijaisesti ehdotuksen oma myyntihinta (sama, jolla ehdotus laskettiin); muuten markkinan high-1.
+            // Primarily the suggestion's own sell price (the one the suggestion was calculated with); otherwise market high - 1.
             long sellPrice = 0L;
             List<FlipCandidate> cands = this.latestCandidates;
             if (cands != null)
@@ -715,7 +715,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             {
                 continue;
             }
-            // Näytä voitto/tappio vain kun hiiri on slotin päällä.
+            // Show profit/loss only when the mouse is over the slot.
             net.runelite.api.Point mouse = client.getMouseCanvasPosition();
             if (mouse == null || !bounds.contains(mouse.getX(), mouse.getY()))
             {
@@ -801,7 +801,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         if (remainingBuyLimit(candidate.getItemId()) <= 0)
         {
-            return false; // GE:n 4 h ostoraja täynnä
+            return false; // GE 4 h buy limit reached
         }
         long buyPrice = candidate.getRecommendedBuyPrice();
         if (buyPrice <= 0L || buyPrice > availableGold)
@@ -810,7 +810,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         if (buyPrice < 50L && candidate.getNetProfitPerItem() < 2)
         {
-            return false; // halpa item (alle 50 gp): nettovoiton oltava vähintään 2 gp/kpl
+            return false; // cheap item (below 50 gp): net profit must be at least 2 gp each
         }
         int affordable = getAffordableQuantity(candidate);
         if (affordable <= 0)
@@ -818,7 +818,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             return false;
         }
         long minP = minProfit;
-        // Minimivoitto lasketaan siitä määrästä, jonka oikeasti voi ostaa (raha, slotit ja ostoraja huomioiden).
+        // Minimum profit is based on the quantity that can actually be bought (coins, slots and buy limit).
         return minP <= 0L || (long) candidate.getNetProfitPerItem() * affordable >= minP;
     }
 
@@ -858,10 +858,10 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return top;
     }
 
-    /** Statusrivin lisäys: montako ehdokasta palvelimen täyttömalli pudotti ja mikä on pääomaan suhteutettu voittoraja. */
+    /** Status line suffix: how many candidates the server's fill model removed and the capital-based profit floor. */
     /**
-     * Valitsee talouden asetuksen ja maailman mukaan. Vaihtuessa vanhat ehdotukset, käyrät ja myyntitavoitteet
-     * hylätään (eri pörssi, eri hinnat) ja vero asetetaan (hardcore: ei veroa). Client-säie.
+     * Selects the economy from the setting and the world. When it changes, old suggestions, charts and sell targets
+     * are discarded (different exchange, different prices) and the tax is set (hardcore: no tax). Client thread.
      */
     private void updateActiveGame()
     {
@@ -910,7 +910,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return sb.toString();
     }
 
-    /** GE-haun tulosrivien esineet ylhäältä alas. Vain client-säie. */
+    /** Items of the GE search result rows from top to bottom. Client thread only. */
     private List<Widget> searchResultIcons()
     {
         List<Widget> out = new ArrayList<>();
@@ -956,7 +956,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return out;
     }
 
-    /** Client-tick (20 ms välein, tarkistus ~100 ms): estää Enterin, jos haun ensimmäinen tulos on väärä esine. */
+    /** Client tick (every 20 ms, checked ~100 ms): blocks Enter if the first search result is the wrong item. */
     @Subscribe
     public void onClientTick(ClientTick event)
     {
@@ -983,7 +983,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         searchEnterBlocked = normalizeItemId(results.get(0).getItemId()) != target;
     }
 
-    /** Overlay (client-säie): ehdotetun esineen rivi GE-haun tuloksissa tai null. */
+    /** Overlay (client thread): the suggested item's row in the GE search results, or null. */
     private Rectangle searchTargetBounds()
     {
         int target = searchTargetId;
@@ -1017,7 +1017,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         graphics.drawRect(b.x - 2, b.y - 2, b.width + 4, b.height + 4);
     }
 
-    /** Itemin koko nimi sulkeineen (esim. "Divine ranging potion(4)", "Dragon bolts (e)"): tarkempi haku kuin pelkkä perusnimi. */
+    /** Full item name with brackets (e.g. "Divine ranging potion(4)", "Dragon bolts (e)"): more exact than the base name. */
     private String fullSearchName(FlipCandidate candidate)
     {
         if (candidate == null)
@@ -1307,8 +1307,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Palauttaa ehdokkaan sille esineelle, jota GE:ssä juuri asetetaan. Jos esine tunnistetaan mutta se ei ole
-     * ehdokkaiden joukossa, palautetaan null (EI koskaan toisen esineen hintaa/määrää).
+     * Returns the candidate for the item currently being set up in the GE. If the item is recognized but is not
+     * among the candidates, returns null (NEVER another item's price/quantity).
      */
     private FlipCandidate resolveCandidateForCurrentGe(FlipCandidate fallback)
     {
@@ -1363,21 +1363,21 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             {
                 current = Math.max(0, market.sellTarget(System.currentTimeMillis() / 1000L));
             }
-            // Katso taaksepäin: jos esine on viime tunteina käynyt säännöllisesti nykyistä ylempänä, myy sen mukaan.
+            // Look back: if the item has regularly traded higher in recent hours, sell accordingly.
             Integer histTarget = historySellTargets.get(resolvedId);
             if (histTarget != null && current > 0 && histTarget > current)
             {
                 current = Math.min(histTarget, (int) Math.floor(current * (1.0 + SELL_HISTORY_MAX_PREMIUM)));
             }
-            // Ei paniikkimyyntiä: jos hinta on 3 h aikana käynyt säännöllisesti ostohinnan (+ vero) yläpuolella,
-            // myydään vähintään omaan hintaan ja odotetaan.
+            // No panic selling: if the price has regularly been above the buy price (+ tax) in the last 3 h,
+            // sell at least at break-even and wait.
             long floor = noPanicFloor(resolvedId);
             if (floor > current && floor <= Integer.MAX_VALUE)
             {
                 current = (int) floor;
             }
-            // Ostohetkellä tallennettu myyntihinta kelpaa vain jos se ei ole selvästi nykyisen markkinan yläpuolella
-            // (muuten tarjous ei täyty ja peruutussuositus ehdottaisi samaa hintaa uudestaan).
+            // The sell price saved at buy time is used only if it is not clearly above the current market
+            // (otherwise the offer would not fill and the modify suggestion would propose the same price again).
             if (saved != null && saved > 0 && (current <= 0 || saved <= current + priceTolerance(current)))
             {
                 return saved;
@@ -1429,7 +1429,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         geSlots = savedSlots != null && savedSlots >= 1 && savedSlots <= 8 ? savedSlots : FlippingPanel.DEFAULT_GE_SLOTS;
     }
 
-    /** Valitsee aktiivisen ehdotuksen: säilyttää nykyisen, jos se on yhä käyttökelpoinen, muuten ensimmäinen. */
+    /** Selects the active suggestion: keeps the current one if it is still usable, otherwise the first. */
     private void applySelection(List<FlipCandidate> usable)
     {
         if (paused || usable.isEmpty())
@@ -1455,7 +1455,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         pushSuggestion(usable);
     }
 
-    /** Päivittää paneelin ehdotuskortin vain, kun jokin näkyvä asia on muuttunut. */
+    /** Updates the panel's suggestion card only when something visible has changed. */
     private void pushSuggestion(List<FlipCandidate> usable)
     {
         FlippingPanel p = panel;
@@ -1493,10 +1493,10 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     private volatile int chartItemId = -1;
-    private final Map<Integer, Object[]> chartCache = new ConcurrentHashMap<>(); // itemId -> [haettu ms, List<PricePoint>]
+    private final Map<Integer, Object[]> chartCache = new ConcurrentHashMap<>(); // itemId -> [fetched ms, List<PricePoint>]
     private static final long CHART_CACHE_MS = 5L * 60_000L;
 
-    /** Hakee ehdotetun itemin historian palvelimelta (välimuistilla) ja päivittää paneelin hintakäyrän. */
+    /** Fetches the suggested item's history from the server (cached) and updates the panel's price chart. */
     private void updateChartAsync(FlipCandidate c)
     {
         if (c == null || !keyValid)
@@ -1527,7 +1527,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 }
                 if (chartItemId != itemId)
                 {
-                    return; // valinta ehti vaihtua
+                    return; // the selection has changed meanwhile
                 }
                 final List<PricePoint> fp = pts;
                 FlippingPanel pp = panel;
@@ -1605,7 +1605,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         applySelection(currentUsable());
     }
 
-    /** Kirjanpidon tiedosto RuneLiten plugin-datakansiossa (vanha .runelite/flippinghelper siirtyy sinne itsestään). */
+    /** Flip log file in RuneLite's plugin data folder (the old .runelite/flippinghelper folder is moved there automatically). */
     private net.runelite.client.util.Filepath ledgerPath()
     {
         try
@@ -1619,14 +1619,14 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Lataa tallennetut positiot ja ostohinnat edelliseltä kerralta. */
+    /** Loads saved positions and buy prices from the previous session. */
     private void loadLedger()
     {
         ledger.load(ledgerPath());
         applyLedgerPositions();
     }
 
-    /** Ottaa kirjanpidon avoimet positiot käyttöön (ostohinnat ym.). Client-säie tai käynnistys. */
+    /** Applies the open positions from the flip log (buy prices etc.). Client thread or startup. */
     private void applyLedgerPositions()
     {
         for (FlipLedger.Position p : ledger.getPositions())
@@ -1641,7 +1641,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    // ---- kirjanpidon synkronointi palvelimelle (seuranta usealla koneella) ----
+    // ---- flip log sync to the server (tracking across several computers) ----
     private final java.util.concurrent.atomic.AtomicBoolean ledgerSyncing = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile long ledgerRemoteUpdated = 0L;
     private volatile long ledgerPushedLocalUpdated = 0L;
@@ -1650,9 +1650,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     private static final long LEDGER_SYNC_INTERVAL_MS = 5L * 60_000L;
 
     /**
-     * Hakee palvelimen kirjanpidon, yhdistää sen paikalliseen ja tallentaa tuloksen palvelimelle. Ensimmäisellä
-     * kerralla hahmolle (initial) otetaan palvelimen positiot käyttöön, jos ne ovat uudempia kuin paikalliset.
-     * Blokkaava: vain taustasäikeestä.
+     * Fetches the server's flip log, merges it with the local one and saves the result to the server. On the first
+     * sync (initial) the server's positions are used if they are newer than the local ones.
+     * Blocking: background thread only.
      */
     private void syncLedgerNow(boolean initial)
     {
@@ -1715,7 +1715,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Kutsutaan säännöllisesti (pricing-päivityksen yhteydessä): ensimmäinen synkronointi hahmolle, sitten tarvittaessa. */
+    /** Called regularly (with the pricing update): the first sync, then when needed. */
     private void maybeSyncLedger()
     {
         if (!keyValid || playerName == null)
@@ -1787,7 +1787,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             long unit = (m != null && m.getBuyPrice() > 0)
                     ? m.getBuyPrice()
                     : pos.getTotalCost() / Math.max(1L, qty);
-            // Jos itemille on oma myyntitarjous, lasketaan se sillä hinnalla (sama luku kuin slotin päällä).
+            // If the item has its own sell offer, calculate with that price (same figure as shown on the slot).
             for (TrackedOffer to : trackedOffers.values())
             {
                 if (to != null && to.selling && to.itemId == pos.getItemId() && to.price > 0L)
@@ -1900,14 +1900,14 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
     public long getAvailableGold()
     {
-        // Peli ottaa ostotarjouksiin sidotun rahan pois inventaariosta heti, joten sidottua rahaa
-        // ei saa vähentää uudestaan (se tuplasi aiemmin lukitun summan ja pienensi käytettävää rahaa).
+        // The game removes coins tied up in buy offers from the inventory immediately, so tied-up coins
+        // must not be subtracted again (that doubled the locked amount and reduced the usable coins).
         return Math.max(0L, getInventoryCoins());
     }
 
     private int getGeSlotCount()
     {
-        return Math.max(1, Math.min(f2pWorld ? 3 : 8, geSlots)); // ilmaismaailmassa enintään 3 GE-slottia
+        return Math.max(1, Math.min(f2pWorld ? 3 : 8, geSlots)); // at most 3 GE slots on free-to-play worlds
     }
 
     private int getFreeSlots()
@@ -1929,8 +1929,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Jäljellä oleva GE:n 4 h ostoraja: raja miinus tässä ikkunassa ostetut ja avointen ostotarjousten
-     * täyttämättömät kappaleet. Integer.MAX_VALUE, jos rajaa ei tunneta.
+     * Remaining GE 4 h buy limit: the limit minus items bought in this window and the unfilled
+     * quantity of open buy offers. Integer.MAX_VALUE if the limit is unknown.
      */
     private int remainingBuyLimit(int itemId)
     {
@@ -1957,7 +1957,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return heldItemIds.contains(itemId) || offerItemIds().contains(itemId);
     }
 
-    /** Inventaariossa olevat ostetut esineet, joille ei ole vielä myyntitarjousta: tarvitsevat pian slotin. */
+    /** Bought items in the inventory with no sell offer yet: they will soon need a slot. */
     private List<Integer> getPendingSellItemIds()
     {
         Set<Integer> offered = offerItemIds();
@@ -1972,13 +1972,13 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return out;
     }
 
-    /** Vapaat slotit miinus myyntiä odottaville esineille varatut. */
+    /** Free slots minus those reserved for items waiting to be sold. */
     private int getFreeBuySlots()
     {
         return getFreeSlots() - getPendingSellItemIds().size();
     }
 
-    /** Inventaarion määrä esineelle (nootatut mukaan lukien). Client-säie. */
+    /** Inventory quantity of an item (noted included). Client thread. */
     private long inventoryCount(int itemId)
     {
         if (itemId <= 0 || client == null || !client.isClientThread())
@@ -2013,7 +2013,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return 0L;
     }
 
-    /** Päivittää listan ostetuista esineistä, jotka ovat inventaariossa (myös nootattuina). Client-säie. */
+    /** Updates the list of bought items in the inventory (noted too). Client thread. */
     @Subscribe
     public void onMenuOptionClicked(MenuOptionClicked event)
     {
@@ -2033,7 +2033,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     {
         if (event.getContainerId() == InventoryID.INVENTORY.getId())
         {
-            // Myyntitavoitteet lasketaan myös inventaarion esineille (myös muulla työkalulla ostetuille).
+            // Sell targets are also calculated for inventory items (including ones bought with another tool).
             Map<Integer, Long> inv = new HashMap<>();
             countItems(event.getItemContainer(), inv);
             inv.remove(ItemID.COINS);
@@ -2068,9 +2068,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Omistusten automaattinen tarkistus: jos Omistukset-listassa on esinettä enemmän kuin pankissa, inventaariossa,
-     * varusteissa ja GE-tarjouksissa yhteensä on, määrä lasketaan todelliseksi (tai rivi poistuu). Vain pienentää,
-     * ei koskaan lisää. Toimii vasta kun pankki on avattu tässä istunnossa. Vain client-säie.
+     * Automatic holdings check: if the Holdings list has more of an item than the bank, inventory,
+     * equipment and GE offers hold together, the quantity is set to the real amount (or the row is removed). Only
+     * decreases, never increases. Works only after the bank has been opened this session. Client thread only.
      */
     private void reconcileHoldings()
     {
@@ -2093,7 +2093,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 GrandExchangeOfferState st = o.getState();
                 boolean sell = st == GrandExchangeOfferState.SELLING || st == GrandExchangeOfferState.SOLD
                         || st == GrandExchangeOfferState.CANCELLED_SELL;
-                // Myynti: myymättä olevat ovat vielä omia. Osto: ostetut ovat omia (tarjouksessa tai noudettavissa).
+                // Sell: unsold items are still owned. Buy: bought items are owned (in the offer or ready to collect).
                 long q = sell ? (long) o.getTotalQuantity() - o.getQuantitySold() : (long) o.getQuantitySold();
                 if (q > 0L)
                 {
@@ -2119,7 +2119,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Esineet, joita ei voi nyt ostaa: estetyt, jo slotissa tai omistuksissa, 4 h ostoraja täynnä. Palvelin jättää ne pois. */
+    /** Items that cannot be bought now: blocked, already in a slot or held, 4 h buy limit reached. The server skips them. */
     private Set<Integer> excludedItemIds()
     {
         Set<Integer> out = new HashSet<>(blockedItemIds);
@@ -2136,8 +2136,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * GE:n tarjousruutu: korostaa määrän tai hinnan "..."-napin, jos arvo poikkeaa FlipForgen arvosta, ja
-     * vahvistusnapin, kun molemmat ovat kohdallaan. Lasketaan kerran tickissä (ei joka frame). Client-säie.
+     * GE offer setup: highlights the quantity or price "..." button if the value differs from FlipForge's, and
+     * the confirm button when both are right. Calculated once per tick (not every frame). Client thread.
      */
     private void updateOfferSetupHighlights()
     {
@@ -2177,7 +2177,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 return;
             }
             int curQty = client.getVarbitValue(net.runelite.api.gameval.VarbitID.GE_NEWOFFER_QUANTITY);
-            // Hinta-varp on nykyään long-tyyppinen: getVarpValue heittäisi IllegalArgumentExceptionin.
+            // The price varp is now a long: getVarpValue would throw IllegalArgumentException.
             long curPrice = client.getVarpLongValue(net.runelite.api.gameval.VarPlayerID.GE_NEWOFFER_PRICE);
             boolean qtyOk = wantQty == null || curQty == wantQty;
             boolean priceOk = wantPrice == null || curPrice == wantPrice;
@@ -2209,7 +2209,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Kaikki näkyvät widgetit annetun juuren alla (rekursiivisesti, enintään 8 tasoa). */
+    /** All visible widgets under the given root (recursively, at most 8 levels). */
     private static void collectWidgets(Widget w, List<Widget> out, int depth)
     {
         if (w == null || w.isHidden() || depth > 8)
@@ -2231,8 +2231,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Tarjousruudun "..."-napit: [määrä, hinta]. Ensisijaisesti toiminnon nimen mukaan ("Enter quantity" / "Enter price"),
-     * muuten "..."-tekstiset napit vasemmalta oikealle.
+     * The offer setup "..." buttons: [quantity, price]. Primarily by action name ("Enter quantity" / "Enter price"),
+     * otherwise the "..." buttons from left to right.
      */
     private Rectangle[] findSetupDotButtons()
     {
@@ -2281,7 +2281,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return new Rectangle[]{qty, price};
     }
 
-    /** Lyhyt virhekuvaus tilariville: luokka, viesti ja ensimmäinen pluginin oma rivi (vianetsintää varten). */
+    /** Short error description for the status line: class, message and the plugin's first stack frame (for debugging). */
     private static String describeError(Throwable ex)
     {
         StringBuilder sb = new StringBuilder(ex.getClass().getSimpleName());
@@ -2324,7 +2324,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
     private void drawOfferSetupHighlights(Graphics2D graphics)
     {
-        // E-vihje näkyy jo chat-ruudussa, joten ylälaitaan vain tilarivi (ei kun hinta/määrä-kehote on auki).
+        // The E hint is already shown in the chatbox, so only the status line at the top (not when the price/quantity prompt is open).
         String st = inputHint != null ? null : setupStatusText;
         Rectangle an = setupStatusAnchor;
         if (st != null && an != null && an.width > 0)
@@ -2476,8 +2476,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             return 0;
         }
 
-        // Jaetaan kolikot vapaiden ostoslottien kesken, jotta kaikki slotit tulevat käyttöön.
-        // Kallis esine (yli slotin osuuden) saa silti vähintään yhden kappaleen, jos siihen on varaa.
+        // Split coins between the free buy slots so all slots get used.
+        // An expensive item (above the slot's share) still gets at least one, if affordable.
         long share = availableGold / Math.max(1, getFreeBuySlots());
         long maxByGoldLong = Math.max(1L, share / unitBuyPrice);
 
@@ -2623,7 +2623,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         detectOfferSideFromGe();
         if (isSettingUpOfferInGe())
         {
-            // GE:n oma "Buy offer"/"Sell offer" ratkaisee puolen; aiempi osto ei tee ostonäkymästä myyntiä.
+            // The GE's own "Buy offer"/"Sell offer" decides the side; an earlier buy does not turn a buy screen into a sell.
             return sellingOffer;
         }
         if (candidate != null && boughtItemCosts.containsKey(candidate.getItemId()))
@@ -2633,7 +2633,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return false;
     }
 
-    /** Omistetun esineen keskiostohinta (säilyy kirjanpidossa uudelleenkirjautumisen yli); 0 = ei tiedossa. */
+    /** Average buy price of an owned item (kept in the flip log across logins); 0 = unknown. */
     private long costOf(int itemId)
     {
         long cost = profitCalculator.getAverageBuyPrice(itemId);
@@ -2646,8 +2646,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Pienin myyntihinta, jolla omistettu esine ei tuota tappiota, jos 3 h historian mukaan hinta käy sen yläpuolella
-     * säännöllisesti (75 % kvantiili). 0 = ei tiedossa tai hinta ei ole käynyt siellä (tappiomyynti sallittu).
+     * Lowest sell price at which an owned item makes no loss, if the 3 h history shows the price regularly above it
+     * (75 % quantile). 0 = unknown or the price has not been there (selling at a loss allowed).
      */
     private long noPanicFloor(int itemId)
     {
@@ -2667,11 +2667,11 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
     private long computeNetSellProceeds(long sellPrice)
     {
-        long tax = ProfitCalculator.calculateTaxPerItem(sellPrice); // hardcore-hinnoilla 0
+        long tax = ProfitCalculator.calculateTaxPerItem(sellPrice); // 0 with hardcore prices
         return Math.max(0L, sellPrice - tax);
     }
 
-    /** Sallittu poikkeama gp:nä: vähintään 2 gp, jotta halvoilla esineillä (~100 gp) 2 % ei tarkoita yhtä tickiä. */
+    /** Allowed deviation in gp: at least 2 gp so that 2 % on cheap items (~100 gp) is not a single tick. */
     private static long priceTolerance(long referencePrice)
     {
         return Math.max(2L, Math.round(referencePrice * PRICE_DRIFT_THRESHOLD));
@@ -2687,8 +2687,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Uusi hinta, jolla tarjouksen voi muokata (peruuta ja aseta uudelleen) markkinan mukaan: osto wikin low + 1,
-     * myynti high - 1. Palauttaa 0, jos uudella hinnalla ei jäisi voittoa (silloin kannattaa vain peruuttaa).
+     * New price to modify the offer to (cancel and place again) according to the market: buy at wiki low + 1,
+     * sell at high - 1. Returns 0 if the new price would leave no profit (then cancelling is the only option).
      */
     private long suggestedModifyPrice(TrackedOffer offer, ItemMarketData market)
     {
@@ -2731,10 +2731,10 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * Copilotin tapainen muokkausehdotus: tarjous on jäänyt markkinasta jälkeen (osto alle low + 1, myynti yli
-     * high - 1) eikä ole täyttynyt "Kuinka usein säädät tarjouksia" -aikaan. Voitollinen muokkaus ehdotetaan
-     * säätövälin jälkeen; tappiollinen myynti vasta pidemmän odotuksen jälkeen. Osto, joka ei uudella hinnalla
-     * enää kannata, jätetään peruutussuositukselle (null).
+     * Modify suggestion: the offer has fallen behind the market (buy below low + 1, sell above
+     * high - 1) and has not filled within the "How often do you adjust offers" time. A profitable modify is suggested
+     * after the adjust interval; selling at a loss only after a longer wait. A buy that is no longer
+     * profitable at the new price is left to the cancel suggestion (null).
      */
     private ModifyAction computeModifyAction(int slot, TrackedOffer offer, ItemMarketData market, long now)
     {
@@ -2746,7 +2746,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         boolean dipOffer = !offer.selling && offer.placedGapPct >= DIP_OFFER_MIN_GAP;
         if (dipOffer)
         {
-            return null; // notkahdustarjous odottaa tarkoituksella markkinan alla
+            return null; // a dip offer intentionally waits below the market
         }
         long target = offer.selling ? ref - 1L : ref + 1L;
         long behindBy = offer.selling ? offer.price - target : target - offer.price;
@@ -2782,7 +2782,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             {
                 if (noPanicFloor(offer.itemId) > 0L)
                 {
-                    return null; // hinta käy 3 h aikana säännöllisesti omaan hintaan: odotetaan, ei tappiomyyntiä
+                    return null; // the price regularly reaches break-even within 3 h: wait, no selling at a loss
                 }
                 long lossWait = Math.max(LOSS_WAIT_ADJUST_MULT * adjustMs, LOSS_MIN_WAIT_MS);
                 if (sinceActivity < lossWait || behindMs < lossWait / 2L)
@@ -2797,7 +2797,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             long sellRef = market.getBuyPrice() - 1L;
             if (sellRef <= target || computeNetSellProceeds(sellRef) <= target)
             {
-                return null; // osto ei enää kannata: peruutussuositus hoitaa
+                return null; // the buy is no longer profitable: handled by the cancel suggestion
             }
         }
         return new ModifyAction(slot, offer.itemId, offer.selling, offer.price, target, remaining, loss, market.getName());
@@ -2815,7 +2815,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 + (m.loss > 0L ? " (loss " + gp(m.loss) + " gp)" : "") + " - slot " + (m.slot + 1);
     }
 
-    /** Muokkausehdotus tälle esineelle ja puolelle, jos sellainen on. */
+    /** Modify suggestion for this item and side, if any. */
     private ModifyAction findModify(int itemId, boolean selling)
     {
         for (ModifyAction m : modifyActions)
@@ -2828,7 +2828,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return null;
     }
 
-    /** Ylin muokkausehdotus paneelin ehdotuskorttiin (tai pois). */
+    /** Top modify suggestion to the panel's suggestion card (or clears it). */
     private void pushModify()
     {
         FlippingPanel p = panel;
@@ -2872,11 +2872,11 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             if (boughtCost > 0L && computeNetSellProceeds(offer.price) <= boughtCost
                     && suggestedModifyPrice(offer, market) > 0L)
             {
-                // Tappiollinen hinta, mutta markkinalla olisi voitollinen hinta -> kannattaa muokata.
-                // Jos markkina itse on ostohinnan alla, peruutus ei auttaisi: ei huomautusta.
+                // Loss-making price, but the market would allow a profitable price -> worth modifying.
+                // If the market itself is below the buy price, cancelling would not help: no notice.
                 return true;
             }
-            // Myyntitarjous on selvästi markkinahintaa halvempi -> rahaa jää pöydälle.
+            // The sell offer is clearly below the market price -> money left on the table.
             if (market != null && market.getBuyPrice() > 0
                     && market.getBuyPrice() - offer.price >= priceTolerance(market.getBuyPrice()))
             {
@@ -2886,8 +2886,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         else if (market != null && market.getSellPrice() > 0)
         {
             long expectedSell = Math.max(market.getBuyPrice(), (long) Math.floor(market.getSellPrice() * 1.02));
-            // Odotettu nettotuotto per kpl verottoman myynnin jälkeen. Jos se on miinuksella TAI lähellä nollaa
-            // (alle 0,5 % ostohinnasta, vähintään 1 gp), osto ei enää kannata -> kehotetaan peruuttamaan/muokkaamaan.
+            // Expected net profit per item after tax. If it is negative OR close to zero
+            // (below 0.5 % of the buy price, at least 1 gp), the buy is no longer worth it -> suggest cancel/modify.
             long expectedProfitEach = computeNetSellProceeds(expectedSell) - offer.price;
             long nearZero = Math.max(1L, Math.round(offer.price * 0.005));
             if (expectedProfitEach <= nearZero)
@@ -2904,7 +2904,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         sellHighlightIds = (keyValid && config.showHighlights()) ? Set.copyOf(getPendingSellItemIds()) : Set.of();
     }
 
-    /** Overlay (client-säie): kuuluuko tämä inventaarion esine korostaa myytäväksi. */
+    /** Overlay (client thread): whether this inventory item should be highlighted for sale. */
     boolean shouldHighlightForSale(int itemId)
     {
         Set<Integer> ids = sellHighlightIds;
@@ -2961,12 +2961,12 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 continue;
             }
 
-            // Vain suunta, jossa tarjous ei enää täyty: osto jää markkinan "low"-hinnan alle,
-            // myynti jää "high"-hinnan yläpuolelle. Tarjous markkinahintaa parempaan suuntaan täyttyy ja on ok.
+            // Only the direction where the offer no longer fills: buy below the market "low" price,
+            // sell above the "high" price. An offer on the better side of the market fills and is fine.
             long gap = offer.selling ? offer.price - referencePrice : referencePrice - offer.price;
             long tolerance = priceTolerance(referencePrice);
-            // Asetuksen raja (%): kuinka kaukana markkinan väärällä puolella tarjous saa olla, ennen kuin kehotetaan
-            // tarkistamaan (tarjous ei täyty asetetulla hinnalla). 0 = vain pieni sietoraja.
+            // Setting threshold (%): how far on the wrong side of the market the offer may be before
+            // suggesting a check (the offer will not fill at its price). 0 = small tolerance only.
             double userPct = config.maxMovePct();
             long cancelTolerance = userPct > 0.0
                     ? Math.max(tolerance, Math.round(referencePrice * userPct / 100.0))
@@ -2974,12 +2974,12 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             boolean outOfMarket = gap >= cancelTolerance;
             if (offer.selling && outOfMarket)
             {
-                // Myynti markkinan yläpuolella on tarkoituksella (historiasta laskettu tavoite): sallitaan se
-                // eikä peruuteta ennen kuin "Kuinka usein säädät tarjouksia" -aika on kulunut.
+                // Selling above the market is intentional (target from history): allowed, and not
+                // cancelled before the "How often do you adjust offers" time has passed.
                 Integer histTarget = historySellTargets.get(offer.itemId);
                 long allowed = Math.max(referencePrice, histTarget != null ? histTarget : 0L);
                 allowed = Math.min(allowed, (long) Math.floor(referencePrice * (1.0 + SELL_HISTORY_MAX_PREMIUM)));
-                allowed = Math.max(allowed, noPanicFloor(offer.itemId)); // odotetaan omaan hintaan (ei paniikkimyyntiä)
+                allowed = Math.max(allowed, noPanicFloor(offer.itemId)); // wait for break-even (no panic selling)
                 long ageMs = System.currentTimeMillis() - offer.placedMillis;
                 long graceMs = Math.max(10, horizonMinutes) * 60_000L;
                 outOfMarket = offer.price > allowed + cancelTolerance && ageMs >= graceMs;
@@ -2987,9 +2987,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             boolean dipOffer = !offer.selling && offer.placedGapPct >= DIP_OFFER_MIN_GAP;
             if (dipOffer)
             {
-                // Notkahdustarjous on tarkoituksella markkinaa alempana ja odottaa notkahdusta: ei peruuteta
-                // ennen kuin "Kuinka usein säädät tarjouksia" -aika on kulunut, ja silloinkin vain jos ero on
-                // kasvanut asetushetken syvyydestä.
+                // A dip offer is intentionally below the market and waits for a dip: not cancelled
+                // before the "How often do you adjust offers" time has passed, and even then only if the gap has
+                // grown from the depth at placement.
                 long ageMs = System.currentTimeMillis() - offer.placedMillis;
                 long graceMs = Math.max(10, horizonMinutes) * 60_000L;
                 double accepted = offer.placedGapPct > 0.0 ? offer.placedGapPct : 0.08;
@@ -2997,9 +2997,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             }
             boolean unprofitable = isOfferUnprofitableOrStale(offer, market);
 
-            // Ei yhtään kauppaa liian pitkään (osto tai myynti): kehotetaan peruuttamaan/muokkaamaan. Raja riippuu
-            // volyymista (10-30 min). Notkahdustarjous odottaa tarkoituksella, joten sille raja on vähintään
-            // "Kuinka usein säädät tarjouksia" -aika.
+            // No trades for too long (buy or sell): suggest cancel/modify. The limit depends on
+            // volume (10-30 min). A dip offer waits intentionally, so its limit is at least the
+            // "How often do you adjust offers" time.
             long staleLimitMs = staleUnfilledMs(market.getVolume1h());
             if (dipOffer)
             {
@@ -3009,8 +3009,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             boolean staleUnfilled = offer.placedMillis > 0L && offer.lastQuantitySold <= 0
                     && unfilledAgeMs >= staleLimitMs;
 
-            // Vahvistus: yksittäinen kauppa ei riitä. Markkinan on pysyttävä tarjouksen väärällä puolella yhtäjaksoisesti,
-            // jotta kehotus tulee (esim. useampi kauppa uudella hinnalla, ei vain ensimmäinen).
+            // Confirmation: one trade is not enough. The market must stay on the wrong side of the offer continuously
+            // before a prompt (e.g. several trades at the new price, not just the first).
             long nowMs = System.currentTimeMillis();
             if (outOfMarket || unprofitable)
             {
@@ -3031,8 +3031,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
             if (staleUnfilled && !(outOfMarket || unprofitable))
             {
-                // Ei kauppoja, mutta hinta on yhä markkinahinnassa: odotetaan (ei peruutusta). Ehdotetaan vain
-                // muokkausta, jos markkinahinta on oikeasti muuttunut.
+                // No trades, but the price is still at the market price: wait (no cancel). Only suggest
+                // a modify if the market price has actually changed.
                 long newPriceStale = suggestedModifyPrice(offer, market);
                 long minStep = Math.max(1L, Math.round(referencePrice * MODIFY_MIN_STEP));
                 if (newPriceStale > 0L && Math.abs(newPriceStale - offer.price) >= minStep)
@@ -3061,7 +3061,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             }
         }
 
-        // Voitolliset muokkaukset ensin, tappiolliset viimeisenä.
+        // Profitable modifications first, loss-making ones last.
         modifies.sort((a, b) -> Boolean.compare(a.loss > 0L, b.loss > 0L));
         modifyActions = List.copyOf(modifies);
         cancelRecommendedSlots = slots.isEmpty() ? Set.of() : Set.copyOf(slots);
@@ -3086,7 +3086,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return null;
     }
 
-    /** Lukee chat-ruudun kehotteen ("How many do you wish to buy?" / "Set a price for each item:"). Client-säie. */
+    /** Reads the chatbox prompt ("How many do you wish to buy?" / "Set a price for each item:"). Client thread. */
     private String detectChatPromptKind()
     {
         List<Widget> all = new ArrayList<>();
@@ -3139,7 +3139,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
 
         String prompt = chatPromptMode;
-        // Klikatun "..."-napin muistama tila kelpaa vain, kun chatin syötekenttä on oikeasti auki.
+        // The state remembered from the clicked "..." button is valid only while the chat input is actually open.
         if (varcType != 0 && ("QUANTITY".equals(prompt) || "PRICE".equals(prompt)))
         {
             activeInputMode = prompt;
@@ -3151,7 +3151,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         activeInputMode = promptVisible ? "ACTIVE_INPUT" : "NONE";
     }
 
-    /** Laskee arvon, jonka E-näppäin tai klikkaus syöttää chat-kenttään (määrä tai hinta). Client-säie. */
+    /** Calculates the value the E key or a click enters into the chat input (quantity or price). Client thread. */
     private String computeValueToInsert()
     {
         if ("QUANTITY".equals(activeInputMode))
@@ -3161,7 +3161,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return computeValueFor(false);
     }
 
-    /** FlipForgen määrä (quantity = true) tai hinta GE:ssä valitulle esineelle. Client-säie. */
+    /** FlipForge's quantity (quantity = true) or price for the item selected in the GE. Client thread. */
     private String computeValueFor(boolean quantityValue)
     {
         String geItemName = detectSelectedGeItemName();
@@ -3175,7 +3175,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         ModifyAction modify = findModify(itemId, selling);
         if (modify != null)
         {
-            // Muokkaus: määrä pidetään (GE täyttää sen itse), hinta uuteen markkinahintaan.
+            // Modify: the quantity is kept (the GE fills it in), price to the new market price.
             return quantityValue ? null : String.valueOf(modify.newPrice);
         }
 
@@ -3184,8 +3184,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             int qty;
             if (selling)
             {
-                // Seurattu omistus, mutta enintään inventaariossa oleva määrä (vain sen voi myydä nyt). Jos esinettä
-                // ei seurata (esim. ostettu muulla työkalulla), käytetään inventaarion määrää.
+                // Tracked holding, but at most the quantity in the inventory (only that can be sold now). If the item
+                // is not tracked (e.g. bought with another tool), the inventory quantity is used.
                 long held = getHeldQuantity(itemId);
                 long inv = inventoryCount(itemId);
                 long q = held > 0L ? (inv > 0L ? Math.min(held, inv) : held) : inv;
@@ -3237,12 +3237,12 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 return;
             }
             client.setVarcStrValue(VarClientStr.INPUT_TEXT, valueToInsert);
-            // Ilman rebuild-skriptiä pelin syötekenttä ei päivity näkyviin.
+            // Without the rebuild script the game's input field does not update visibly.
             client.runScript(ScriptID.CHAT_TEXT_INPUT_REBUILD, valueToInsert);
         });
     }
 
-    /** Chat-ruutuun piirrettävä vihjerivi (korvaa vanhan overlay-laatikon). */
+    /** Hint line drawn in the chatbox. */
     private void refreshInputHint()
     {
         if (!keyValid)
@@ -3283,8 +3283,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
         if ((state == GrandExchangeOfferState.EMPTY || itemId <= 0) && client.getGameState() != GameState.LOGGED_IN)
         {
-            // Kirjautuessa ja maailmaa vaihtaessa peli ilmoittaa ensin kaikki slotit tyhjiksi. Jos ne käsiteltäisiin,
-            // jo kirjattu täyttö unohtuisi ja samat ostot laskettaisiin uudelleen (esim. 5 maailmanvaihtoa = 5x määrä).
+            // When logging in and hopping worlds the game first reports all slots as empty. If they were handled,
+            // already recorded fills would be forgotten and the same buys counted again (e.g. 5 hops = 5x quantity).
             return;
         }
         if (state == GrandExchangeOfferState.EMPTY || itemId <= 0)
@@ -3307,8 +3307,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         boolean resumed = false;
         if (prev.placedMillis == 0L)
         {
-            // Kirjautumisen jälkeen slotit ilmoitetaan uudestaan: jatka edellisestä tallennetusta täyttömäärästä,
-            // jotta samoja kauppoja ei lasketa kahdesti.
+            // After login the slots are reported again: continue from the last saved filled quantity
+            // so the same trades are not counted twice.
             FlipLedger.Slot snap = ledger.getSlot(slot);
             if (snap != null && snap.getItemId() == itemId && snap.isSelling() == isSell
                     && snap.getPrice() == offer.getPrice())
@@ -3406,7 +3406,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return geClerkNpcs;
     }
 
-    /** Korostetaanko GE-virkailijat: GE ei ole auki ja siellä on tehtävää. Client-säie (overlay). */
+    /** Whether to highlight the GE clerks: the GE is not open and there is something to do. Client thread (overlay). */
     boolean shouldHighlightClerks()
     {
         if (geClerkNpcs.isEmpty() || !keyValid || !config.showHighlights())
@@ -3430,7 +3430,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 if (o != null && (o.getState() == GrandExchangeOfferState.BOUGHT
                         || o.getState() == GrandExchangeOfferState.SOLD))
                 {
-                    return true; // noudettavaa
+                    return true; // something to collect
                 }
             }
         }
@@ -3438,8 +3438,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * GE auki: ehdotettu esine näytetään haun "Show last searched" -kohdassa (vain asiakkaan paikallinen arvo,
-     * ei lähetetä palvelimelle). Käyttäjä valitsee sen itse klikkaamalla; hakukenttään ei kirjoiteta mitään.
+     * GE open: the suggested item is shown as the search's "Show last searched" item (a local client value only,
+     * not sent to the server). The user selects it by clicking; nothing is typed into the search field.
      */
     private void showSuggestionAsLastSearched()
     {
@@ -3460,7 +3460,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Tallentaa päättyneen tarjouksen lopputuloksen (anonyymi: esine, puoli, määrä, täytetty, kesto). */
+    /** Saves the outcome of a finished offer (anonymous: item, side, quantity, filled, duration). */
     private void queueOutcome(TrackedOffer o, GrandExchangeOfferState state, int filled)
     {
         boolean done = state == GrandExchangeOfferState.BOUGHT || state == GrandExchangeOfferState.SOLD
@@ -3490,7 +3490,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         String currentName = localPlayer != null ? localPlayer.getName() : null;
         if (currentName != null && !currentName.equals(playerName))
         {
-            playerName = currentName; // uusi hahmo (kirjautuminen tai tilin vaihto)
+            playerName = currentName; // new character (login or account switch)
         }
         cachedRemainingLimit = extractGeRemainingLimit();
         getInventoryCoins();
@@ -3504,7 +3504,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         if (f2p != f2pWorld)
         {
             f2pWorld = f2p;
-            latestCandidates = List.of();  // vanhat ehdotukset voivat olla jäsenesineitä
+            latestCandidates = List.of();  // old suggestions may be members items
             refreshPricesAsync();
         }
         updateActiveGame();
@@ -3555,8 +3555,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
     }
 
     /**
-     * GE-haku: tyhjällä tai ehdotukseen sopivalla haulla tuloksiin asetetaan vain ehdotettu esine (RuneLiten
-     * GrandExchangeSearched, ei automaattista kirjoitusta). Muu hakuteksti toimii normaalisti.
+     * GE search: with an empty search or one matching the suggestion, the results are set to just the suggested item
+     * (RuneLite's GrandExchangeSearched, no automatic typing). Other searches work normally.
      */
     @Subscribe
     public void onGrandExchangeSearched(GrandExchangeSearched event)
@@ -3570,8 +3570,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         {
             return;
         }
-        // Ehdotus näytetään ainoana tuloksena, kun hakukenttä on tyhjä tai käyttäjän kirjoittama teksti sopii
-        // ehdotetun esineen nimeen. Hakukenttään ei kirjoiteta mitään.
+        // The suggestion is shown as the only result when the search field is empty or the text the user typed matches
+        // the suggested item's name. Nothing is typed into the search field.
         String typed = client.getVarcStrValue(VarClientStr.INPUT_TEXT);
         String t = typed == null ? "" : typed.trim().toLowerCase(Locale.ROOT);
         String full = fullSearchName(top).trim().toLowerCase(Locale.ROOT);
@@ -3648,15 +3648,15 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         {
             if (keyCode == KeyEvent.VK_ENTER && searchEnterBlocked)
             {
-                // Haun ensimmäinen tulos on eri esine kuin ehdotus: ei valita väärää. Klikkaa vihreällä korostettua riviä.
+                // The first search result is a different item than the suggestion: do not select the wrong one. Click the row highlighted in green.
                 e.consume();
                 pushStatus("The first search result is not the suggested item. Click the row highlighted in green.");
                 return;
             }
-            return; // haussa ei kirjoiteta mitään: ehdotus näkyy hakutuloksissa (onGrandExchangeSearched)
+            return; // nothing is typed in the search: the suggestion is shown in the results (onGrandExchangeSearched)
         }
 
-        // E toimii vain kun vihjerivi on näkyvissä (arvo laskettu client-säikeessä joka tick).
+        // E works only when the hint line is visible (value calculated on the client thread every tick).
         if (keyCode == KeyEvent.VK_E && inputHint != null)
         {
             injectActiveValueToChatInput();
@@ -3695,7 +3695,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return remoteClient;
     }
 
-    /** Tarkistaa avaimen palvelimelta taustasäikeessä, päivittää paneelin tilan ja ajaa haun uudelleen. */
+    /** Checks the server connection on a background thread, updates the panel status and refreshes. */
     private void verifyKeyAsync()
     {
         executorService.execute(() -> {
@@ -3704,8 +3704,8 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         });
     }
 
-    /** Yhteystesti palvelimeen (blokkaava) ja tilan päivitys. Vain taustasäikeestä. Palvelimen ollessa
-     * tavoittamattomissa käyttö sallitaan (haut kertovat virheen itse); vain palvelimen hylkäys lukitsee. */
+    /** Connection test to the server (blocking) and status update. Background thread only. If the server is
+     * unreachable, use is allowed (requests report their own errors); only a refusal by the server locks. */
     private void checkKeyNow()
     {
         lastKeyCheckMs = System.currentTimeMillis();
@@ -3731,7 +3731,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Siirtää asetukset vanhasta ryhmästä "flippinghelper" ryhmään "flipforge" (kerran). */
+    /** Moves settings from the old group "flippinghelper" to the group "flipforge" (once). */
     private void migrateConfigGroup()
     {
         String prefix = LEGACY_CONFIG_GROUP + ".";
@@ -3751,7 +3751,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Luo asennukselle satunnaisen, anonyymin tunnisteen (ei hahmon nimeä) ja poistaa vanhat avainasetukset. */
+    /** Creates a random, anonymous install ID (not the character name) and removes the old key settings. */
     private void ensureClientId()
     {
         String id = configManager.getConfiguration(CONFIG_GROUP, "clientId");
@@ -3761,7 +3761,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             configManager.setConfiguration(CONFIG_GROUP, "clientId", id);
         }
         clientId = id;
-        // Piilotetut asetukset ovat aina oletusarvoissa (vanhat tallennetut arvot pois).
+        // Hidden settings always use their defaults (old saved values removed).
         for (String k : RESETTABLE_KEYS)
         {
             configManager.unsetConfiguration(CONFIG_GROUP, k);
@@ -3772,7 +3772,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
     }
 
-    /** Tyhjentää kaikki ehdotukset ja vihjeet, kun palvelin hylkää yhteyden. */
+    /** Clears all suggestions and hints when the server refuses the connection. */
     private void lockEverything()
     {
         latestCandidates = List.of();
@@ -3786,7 +3786,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 : "Server disabled (settings → Use FlipForge server).");
     }
 
-    /** Hakee omistetuille esineille 3 h historian ja laskee myyntitavoitteen. Blokkaava: vain taustasäikeestä. */
+    /** Fetches 3 h history for owned items and calculates sell targets. Blocking: background thread only. */
     private void updateHistorySellTargets()
     {
         Set<Integer> ids = new java.util.LinkedHashSet<>();
@@ -3805,7 +3805,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             Long last = historyFetchedAt.get(itemId);
             if (last != null && now - last < CHART_CACHE_MS)
             {
-                continue; // palvelin päivittää historian 5 min välein: turha hakea useammin
+                continue; // the server updates history every 5 min: no point fetching more often
             }
             if (++fetched > SELL_HISTORY_MAX_ITEMS)
             {
@@ -3861,7 +3861,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 }
                 if (highs.size() >= 6)
                 {
-                    // Viimeisen tunnin korkein: laskevassa markkinassa 3 h huiput eivät enää ole saavutettavissa.
+                    // Highest in the last hour: in a falling market the 3 h peaks are no longer reachable.
                     int recentMax = 0;
                     for (int i = Math.max(0, highs.size() - SELL_HISTORY_RECENT_POINTS); i < highs.size(); i++)
                     {
@@ -3899,7 +3899,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             {
                 if (System.currentTimeMillis() - lastKeyCheckMs > KEY_RECHECK_MS)
                 {
-                    checkKeyNow(); // yhteyden tarkistus
+                    checkKeyNow(); // connection check
                     if (!keyValid)
                     {
                         lockEverything();
@@ -3910,7 +3910,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 this.latestMarketData = marketData;
                 updateHistorySellTargets();
                 maybeSyncLedger();
-                // Hinnoittelu ja ehdokkaiden valinta tehdään palvelimella.
+                // Pricing and candidate selection are done on the server.
                 JsonObject req = new JsonObject();
                 long cfgBudget = config.budget();
                 long budget = availableSnapshot > 0L
@@ -3927,7 +3927,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 req.add("exclude", exclude);
                 req.addProperty("horizonMinutes", horizon);
                 req.addProperty("risk", risk.name());
-                req.addProperty("mode", "STAT"); // ainoa hinnoittelutapa (backtestissä paras)
+                req.addProperty("mode", "STAT"); // the only pricing mode (best in the backtest)
                 req.addProperty("minProfit", minProfitSnap);
                 req.addProperty("minRoi", config.minRoi());
                 req.addProperty("maxResults", config.maxResults());

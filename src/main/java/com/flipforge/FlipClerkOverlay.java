@@ -9,7 +9,7 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 
-/** Ääriviiva Grand Exchangen virkailijoille, kun GE:ssä on jotain tehtävää (osto, myynti, muokkaus, nouto). */
+/** Outlines the Grand Exchange clerks when there is something to do at the GE (buy, sell, modify, collect). */
 public class FlipClerkOverlay extends Overlay
 {
     private static final Color OUTLINE = new Color(40, 160, 255);
