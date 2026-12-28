@@ -1538,7 +1538,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             }
             catch (java.io.IOException | RuntimeException ex)
             {
-                log.debug("Hintakäyrän haku epäonnistui (esine {})", itemId, ex);
+                log.debug("Price chart fetch failed (item {})", itemId, ex);
             }
         });
     }
@@ -1614,7 +1614,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         catch (java.io.IOException | RuntimeException ex)
         {
-            log.warn("FlipForge-datakansiota ei voitu avata, kirjanpitoa ei tallenneta", ex);
+            log.warn("Could not open the FlipForge data folder, flip log will not be saved", ex);
             return null;
         }
     }
@@ -1697,17 +1697,17 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         {
             if (ex.code == 409)
             {
-                log.debug("Kirjanpidon synkronointi: palvelimella uudempi versio, yhdistetään seuraavalla kerralla");
+                log.debug("Flip log sync: server has a newer version, merging next time");
                 ledgerRemoteUpdated = 0L;
             }
             else
             {
-                log.debug("Kirjanpidon synkronointi epäonnistui ({})", ex.code);
+                log.debug("Flip log sync failed ({})", ex.code);
             }
         }
         catch (java.io.IOException | RuntimeException ex)
         {
-            log.debug("Kirjanpidon synkronointi epäonnistui", ex);
+            log.debug("Flip log sync failed", ex);
         }
         finally
         {
@@ -3047,7 +3047,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
 
             if (outOfMarket || unprofitable)
             {
-                log.debug("Peruutussuositus slotti {} ({}): hinta {}, viite {}, ero {}, sietoraja {}, kannattamaton {}",
+                log.debug("Modify suggestion slot {} ({}): price {}, reference {}, gap {}, tolerance {}, unprofitable {}",
                         slot + 1, market.getName(), offer.price, referencePrice, gap, tolerance, unprofitable);
                 slots.add(slot);
                 String sideText = offer.selling ? "Sell" : "Buy";
@@ -3515,7 +3515,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         catch (RuntimeException ex)
         {
-            log.debug("Tarjousruudun korostus epäonnistui", ex);
+            log.debug("Offer setup highlight failed", ex);
             setupQtyHighlight = null;
             setupPriceHighlight = null;
             setupConfirmHighlight = null;
@@ -3532,7 +3532,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         catch (RuntimeException ex)
         {
-            log.debug("E-vihjeen laskenta epäonnistui", ex);
+            log.debug("E hint calculation failed", ex);
             inputHint = null;
             setupStatusText = "FlipForge: E error " + describeError(ex);
         }
@@ -3874,7 +3874,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             }
             catch (java.io.IOException ex)
             {
-                log.debug("Myyntihistorian haku epäonnistui (esine {})", itemId, ex);
+                log.debug("Sell history fetch failed (item {})", itemId, ex);
             }
         }
     }
@@ -3968,7 +3968,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 }
                 catch (java.io.IOException ex)
                 {
-                    log.debug("Palvelinyhteys epäonnistui", ex);
+                    log.debug("Server request failed", ex);
                     pushStatus("Server not responding, using previous suggestions.");
                     return;
                 }
@@ -3979,7 +3979,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
                 int removedByHistory = remote.removedByHistory;
                 this.latestCandidates = rawResults;
                 List<FlipCandidate> usableResults = filterUsableCandidates(rawResults, availableSnapshot);
-                log.debug("Markkinarivejä: {}, analyysistä: {}, sopivia ({} gp): {}",
+                log.debug("Market rows: {}, analyzed: {}, suitable ({} gp): {}",
                         marketData != null ? marketData.size() : 0,
                         rawResults != null ? rawResults.size() : 0,
                         availableSnapshot,

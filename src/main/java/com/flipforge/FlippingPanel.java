@@ -71,7 +71,7 @@ public class FlippingPanel extends PluginPanel
     private int geSlots;
 
     private static final long[] MIN_PROFIT_VALUES = {0L, 10_000L, 50_000L, 100_000L, 200_000L, 500_000L};
-    private static final String[] MIN_PROFIT_LABELS = {"Ei", "10k", "50k", "100k", "200k", "500k+"};
+    private static final String[] MIN_PROFIT_LABELS = {"None", "10k", "50k", "100k", "200k", "500k+"};
     private final List<JButton> profitButtons = new ArrayList<>();
     private long minProfit;
     private static final int[] HORIZON_MINUTES = {5, 10, 15, 30, 120, 480, 1440};

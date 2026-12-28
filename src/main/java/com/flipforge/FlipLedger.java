@@ -199,7 +199,7 @@ public class FlipLedger
         }
         catch (IOException | RuntimeException ex)
         {
-            log.debug("Kirjanpidon luku epäonnistui", ex);
+            log.debug("Failed to read flip log", ex);
             history.clear();
             slots.clear();
             limitBuys.clear();
@@ -339,7 +339,7 @@ public class FlipLedger
         }
         catch (IOException ex)
         {
-            log.debug("Kirjanpidon tallennus epäonnistui", ex);
+            log.debug("Failed to save flip log", ex);
         }
     }
 
@@ -356,7 +356,7 @@ public class FlipLedger
         }
         catch (RuntimeException ex)
         {
-            log.debug("Palvelimen kirjanpito ei kelvannut", ex);
+            log.debug("Invalid flip log from server", ex);
             return;
         }
         Map<String, Entry> merged = new HashMap<>();

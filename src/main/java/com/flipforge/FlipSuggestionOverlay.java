@@ -43,7 +43,7 @@ public class FlipSuggestionOverlay extends Overlay
         {
             if (e.getButton() == MouseEvent.BUTTON1 && isInsideHint(e.getPoint()))
             {
-                log.debug("Vihjerivi klikattu kohdassa ({}, {})", e.getPoint().x, e.getPoint().y);
+                log.debug("Hint line clicked at ({}, {})", e.getPoint().x, e.getPoint().y);
                 plugin.injectActiveValueToChatInput();
                 e.consume();
             }
