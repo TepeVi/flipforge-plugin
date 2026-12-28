@@ -39,6 +39,10 @@ Your character name is **not** sent. No account, key or sign-up is needed.
 
 No passwords or account credentials are collected.
 
+## Support
+
+Questions, bug reports and feedback: [FlipForge Discord](https://discord.gg/nBCfK55nww)
+
 ## License
 
 BSD 2-Clause, see [LICENSE](LICENSE).
