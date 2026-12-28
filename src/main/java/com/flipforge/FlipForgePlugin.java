@@ -2179,10 +2179,13 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             int curQty = client.getVarbitValue(net.runelite.api.gameval.VarbitID.GE_NEWOFFER_QUANTITY);
             // The price varp is now a long: getVarpValue would throw IllegalArgumentException.
             long curPrice = client.getVarpLongValue(net.runelite.api.gameval.VarPlayerID.GE_NEWOFFER_PRICE);
+            boolean marketOnly = !isSellingContext(null) && findCandidateByItemId(geId) == null
+                    && findModify(geId, false) == null;
             boolean qtyOk = wantQty == null || curQty == wantQty;
             boolean priceOk = wantPrice == null || curPrice == wantPrice;
             status = "FlipForge: " + (wantQty != null ? wantQty + " x " : "")
                     + (wantPrice != null ? gp(wantPrice) + " gp" : "?")
+                    + (marketOnly ? " (market price)" : "")
                     + (qtyOk && priceOk ? "  OK" : "");
             if (!qtyOk || !priceOk)
             {
@@ -2631,6 +2634,20 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             return true;
         }
         return false;
+    }
+
+    /** Market buy price for any item (wiki low + 1, or low if the spread is tiny); 0 = unknown. */
+    private long marketBuyPrice(int itemId)
+    {
+        Map<Integer, ItemMarketData> m = latestMarketData;
+        ItemMarketData md = m != null && itemId > 0 ? m.get(itemId) : null;
+        if (md == null || md.getSellPrice() <= 0L)
+        {
+            return 0L;
+        }
+        long low = md.getSellPrice();
+        long high = md.getBuyPrice();
+        return high - low >= 3L ? low + 1L : low;
     }
 
     /** Average buy price of an owned item (kept in the flip log across logins); 0 = unknown. */
@@ -3211,7 +3228,9 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         {
             if (candidate == null)
             {
-                return null;
+                // Not a FlipForge suggestion: still show the market buy price (wiki low + 1).
+                long mp = marketBuyPrice(itemId);
+                return mp > 0L && mp <= Integer.MAX_VALUE ? String.valueOf(mp) : null;
             }
             price = candidate.getRecommendedBuyPrice();
             long availableGold = getAvailableGold();
