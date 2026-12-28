@@ -78,7 +78,7 @@ import net.runelite.client.util.ImageUtil;
         name = "FlipForge",
         internalName = "flipforge",
         legacyDataDirectory = "flippinghelper",
-        description = "Predictive Grand Exchange flipping helper with overlay, click-to-fill and E/Enter hotkey support",
+        description = "Smart Grand Exchange flipping helper - 100% free. Buy/sell suggestions, profit tracking and GE highlights",
         tags = {"ge", "grand exchange", "flipping", "market", "osrs"}
 )
 public class FlipForgePlugin extends Plugin implements KeyListener
