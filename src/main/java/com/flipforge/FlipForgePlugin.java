@@ -3437,6 +3437,29 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         return activeCandidate != null && getFreeBuySlots() > 0 && !paused;
     }
 
+    /**
+     * GE auki: ehdotettu esine näytetään haun "Show last searched" -kohdassa (vain asiakkaan paikallinen arvo,
+     * ei lähetetä palvelimelle). Käyttäjä valitsee sen itse klikkaamalla; hakukenttään ei kirjoiteta mitään.
+     */
+    private void showSuggestionAsLastSearched()
+    {
+        if (!keyValid || paused)
+        {
+            return;
+        }
+        Widget ge = client.getWidget(net.runelite.api.gameval.InterfaceID.GeOffers.UNIVERSE);
+        if (ge == null || ge.isHidden())
+        {
+            return;
+        }
+        FlipCandidate top = getTopCandidate();
+        int target = top != null ? normalizeItemId(top.getItemId()) : -1;
+        if (target > 0 && client.getVarpValue(net.runelite.api.gameval.VarPlayerID.GE_LAST_SEARCHED) != target)
+        {
+            client.setVarpValue(net.runelite.api.gameval.VarPlayerID.GE_LAST_SEARCHED, target);
+        }
+    }
+
     /** Tallentaa päättyneen tarjouksen lopputuloksen (anonyymi: esine, puoli, määrä, täytetty, kesto). */
     private void queueOutcome(TrackedOffer o, GrandExchangeOfferState state, int filled)
     {
@@ -3485,6 +3508,7 @@ public class FlipForgePlugin extends Plugin implements KeyListener
             refreshPricesAsync();
         }
         updateActiveGame();
+        showSuggestionAsLastSearched();
         try
         {
             updateOfferSetupHighlights();
