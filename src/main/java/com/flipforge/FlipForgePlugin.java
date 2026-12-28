@@ -2647,8 +2647,21 @@ public class FlipForgePlugin extends Plugin implements KeyListener
         }
         long low = md.getSellPrice();
         long high = md.getBuyPrice();
-        return high - low >= 3L ? low + 1L : low;
+        long price = high - low >= 3L ? low + 1L : low;
+        if (price >= NUDGE_MIN_PRICE && high > price)
+        {
+            // Expensive items: a small random premium (0.005-0.02 %, stable per install and item for 30 min)
+            // gets ahead of the "+1 gp" offers. Never above the market high price.
+            long bucket = System.currentTimeMillis() / (30L * 60_000L);
+            int h = java.util.Objects.hash(clientId, itemId, bucket);
+            double u = (h & 0x7fffffff) / (double) Integer.MAX_VALUE;
+            long nudge = (long) (price * (0.00005 + 0.00015 * u));
+            price = Math.min(price + nudge, high - 1L);
+        }
+        return price;
     }
+
+    private static final long NUDGE_MIN_PRICE = 1_000_000L;
 
     /** Average buy price of an owned item (kept in the flip log across logins); 0 = unknown. */
     private long costOf(int itemId)
